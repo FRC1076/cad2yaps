@@ -1,0 +1,147 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The Pioneer Robotics Developers
+"""Driving, with made-up input and no window."""
+
+from __future__ import annotations
+
+import io
+import json
+import math
+
+import numpy as np
+import pytest
+from test_convert import COUPLED, edited
+
+from cad2yaps.convert import ConvertError, convert
+from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs
+from cad2yaps.drive_viewer import Inbox
+from cad2yaps.drive_window import main
+
+
+@pytest.fixture
+def driver(tmp_path):
+    convert(COUPLED, tmp_path, robot_mass=50)
+    d = Driver(tmp_path)
+    hold(d, 0.5)
+    return d
+
+
+def hold(d, seconds, azimuth=0.0, **inputs):
+    inp = Inputs(**inputs)
+    for _ in range(round(seconds / d.model.opt.timestep)):
+        d.step(inp, azimuth)
+
+
+@pytest.mark.parametrize(
+    ("azimuth", "stick", "way"),
+    [(0, {"forward": 1}, (1, 0)), (0, {"left": 1}, (0, 1)), (90, {"forward": 1}, (0, 1)), (90, {"left": 1}, (-1, 0))],
+)
+def test_the_stick_drives_away_from_the_camera(driver, azimuth, stick, way):
+    hold(driver, 2, azimuth, **stick)
+    np.testing.assert_allclose(driver.data.qvel[:2], np.array(way) * DRIVE_SPEED, atol=0.1)
+    hold(driver, 2, azimuth)
+    np.testing.assert_allclose(driver.data.qvel[:2], 0, atol=0.02)
+    assert driver.data.xmat[driver.robot][8] > 0.99
+
+
+def test_diagonals_are_no_faster(driver):
+    hold(driver, 2, forward=1, left=1)
+    assert np.hypot(*driver.data.qvel[:2]) == pytest.approx(DRIVE_SPEED, abs=0.1)
+
+
+def test_acceleration_is_limited(driver):
+    hold(driver, 0.25, forward=1)
+    assert driver.data.qvel[0] == pytest.approx(MAX_ACCELERATION * 0.25, rel=0.1)
+
+
+def test_turning_is_counterclockwise_and_stays_put(driver):
+    before = driver.data.subtree_com[driver.robot][:2].copy()
+    hold(driver, 1.5, turn=1)
+    assert driver.data.qvel[5] == pytest.approx(TURN_SPEED, rel=0.05)
+    assert np.hypot(*(driver.data.subtree_com[driver.robot][:2] - before)) < 0.3
+
+
+def test_speed_ranges_stop_at_both_ends(driver):
+    driver.press(Inputs(faster=True))
+    assert driver.status()["speed_range"] == "Full"
+    for _ in range(6):
+        driver.press(Inputs(slower=True))
+    hold(driver, 1.5, forward=1)
+    assert driver.data.qvel[0] == pytest.approx(DRIVE_SPEED / 8, abs=0.03)
+
+
+def test_triggers_move_the_picked_mechanism_and_a_brings_it_back(driver):
+    hold(driver, 3, mechanism=1)
+    assert driver.data.actuator("elevator").length[0] == pytest.approx(1.4, abs=0.03)  # its top
+    assert driver.data.ctrl[1] == pytest.approx(math.radians(10))  # the wrist stays at its start
+    driver.press(Inputs(reset_mechanisms=True))
+    hold(driver, 0.5)
+    assert 0.8 < driver.data.ctrl[0] < 1.2  # on its way, not there in one jump
+    hold(driver, 3)
+    assert driver.data.actuator("elevator").length[0] == pytest.approx(0, abs=0.03)
+
+
+def test_picking_goes_around(driver):
+    names = []
+    for _ in range(3):
+        names.append(driver.status()["mechanism"]["name"])
+        driver.press(Inputs(next_mechanism=True))
+    assert names == ["elevator", "wrist", "elevator"]
+    driver.press(Inputs(select=0))
+    driver.press(Inputs(select=7))  # no such mechanism
+    assert driver.selected == 0
+
+
+def test_rollers_are_one_pick_and_stop_when_released(tmp_path):
+    def rollers(m):
+        for i in (1, 2):
+            m["components"][i] |= {"type": "continuous", "limits": None, "signal": f"roller{i}"}
+
+    folder = edited(tmp_path, rollers)
+    convert(folder, tmp_path / "out", velocity=["roller1", "roller2"])
+    d = Driver(tmp_path / "out")
+    d.press(Inputs(next_mechanism=True))
+    assert d.status()["mechanism"]["name"] == "2 rollers"
+    hold(d, 0.1, mechanism=1)
+    assert (d.data.ctrl[1:] == 60).all()
+    hold(d, 0.1)
+    assert (d.data.ctrl[1:] == 0).all()
+
+
+def test_a_tipped_robot_cannot_drive_until_it_is_reset(driver):
+    driver.data.qpos[3:7] = [math.sqrt(0.5), math.sqrt(0.5), 0, 0]  # on its side
+    hold(driver, 0.01)
+    assert driver.status()["tipped"]
+    assert not driver.data.xfrc_applied.any()
+    driver.press(Inputs(reset_robot=True))
+    hold(driver, 1)
+    assert not driver.status()["tipped"]
+
+
+def test_no_press_is_lost_between_frames():
+    lines = [{"slower": True}, {"select": 2, "forward": 0.5}, {"forward": 1.0}]
+    inbox = Inbox(io.StringIO("".join(json.dumps(x) + "\n" for x in lines)))
+    while not inbox.closed:
+        pass
+    assert inbox.take() == Inputs(forward=1.0, slower=True, select=2)
+    assert inbox.take() == Inputs(forward=1.0)
+
+
+def test_a_folder_without_a_robot_is_explained(tmp_path, capsys):
+    assert main([str(tmp_path)]) == 1
+    assert "Convert the robot with cad2yaps first" in capsys.readouterr().err
+    with pytest.raises(ConvertError, match="can't open the robot"):
+        Driver(tmp_path)
+
+
+@pytest.mark.parametrize(("mass_up_high", "tips"), [(2, False), (60, True)])
+def test_a_top_heavy_robot_tips_when_driven_hard(tmp_path, mass_up_high, tips):
+    def top_heavy(m):
+        m["components"][0]["mass"] |= {"mass_kg": mass_up_high, "center_of_mass": [0, 0, 1.2]}
+
+    convert(edited(tmp_path, top_heavy), tmp_path / "out")
+    d = Driver(tmp_path / "out")
+    hold(d, 0.5)
+    hold(d, 1, forward=1)
+    hold(d, 1, forward=-1)
+    assert d.status()["tipped"] is tips

@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The Pioneer Robotics Developers
+"""Drive a converted robot in MuJoCo: the physics and control, with no window, gamepad or viewer.
+
+The drivetrain is an ideal swerve: a force and a turning torque that chase the speed the driver asks for. The force
+acts at floor level under the robot's center of mass, as tires would, so hard driving with the arm up can tip it.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+import mujoco
+import numpy as np
+
+from cad2yaps.convert import ConvertError
+
+DRIVE_SPEED = 4.0  # m/s at full stick, like cad2ascope's drive
+TURN_SPEED = 2 * math.pi  # rad/s at full stick
+MAX_ACCELERATION = 6.0  # m/s^2, below what good tires can grip
+TURN_ARM = 0.35  # m, about how far the wheels sit from the middle; limits the turning torque
+CATCH_UP = 0.1  # s, how quickly the drivetrain closes the gap to the speed asked for
+SPEED_RANGES = ((1.0, "Full"), (0.5, "1/2"), (0.25, "1/4"), (0.125, "1/8"))
+DEADBAND = 0.08
+FULL_TRAVEL = 2.0  # s for a mechanism to cross its range at full trigger
+UNLIMITED_RATE = {"rad": math.pi, "m": 0.3}  # per second, for a position signal with no range
+SPIN = {"rad/s": 60.0, "m/s": 2.0}  # a roller's speed at full trigger
+UPRIGHT = 0.7  # cosine of the lean past which the wheels no longer push
+
+
+@dataclass
+class Inputs:
+    """What the driver is doing. The sticks and triggers are -1 to 1; the rest are true once per press."""
+
+    forward: float = 0.0  # + is away from the camera
+    left: float = 0.0
+    turn: float = 0.0  # + is counterclockwise seen from above
+    mechanism: float = 0.0  # + is up
+    next_mechanism: bool = False
+    previous_mechanism: bool = False
+    select: int | None = None  # from 0
+    reset_mechanisms: bool = False
+    reset_robot: bool = False
+    slower: bool = False
+    faster: bool = False
+
+
+def deadband(value: float) -> float:
+    size = min(abs(value), 1.0)
+    return 0.0 if size < DEADBAND else math.copysign((size - DEADBAND) / (1 - DEADBAND), value)
+
+
+class Driver:
+    def __init__(self, folder: Path):
+        folder = Path(folder)
+        try:
+            self.signals = json.loads((folder / "signals.json").read_text(encoding="utf-8"))
+            self.model = mujoco.MjModel.from_xml_path(str(folder / "robot.xml"))
+        except (OSError, ValueError) as e:
+            raise ConvertError(
+                f"cad2yaps can't open the robot in {folder}. Pass the folder it was converted into, and convert the "
+                f"robot again if that folder was moved. ({e})"
+            ) from None
+        self.data = mujoco.MjData(self.model)
+        self.robot = self.model.body("robot").id
+        # The model's only bodies are the robot's. The wheels do the pushing, so its hulls slide freely.
+        mine = self.model.geom_bodyid > 0
+        self.model.geom_friction[mine] = [0.001, 0.0001, 0.00001]
+        self.model.geom_priority[mine] = 1
+        self.mass = float(self.model.body_mass.sum())
+
+        # One pick per mechanism, but every roller together: nobody wants to start eight rollers one at a time.
+        rollers = [s for s in self.signals if s["command"] == "velocity"]
+        self.picks = [(s["signal"], [s]) for s in self.signals if s["command"] == "position"]
+        if rollers:
+            self.picks.append((rollers[0]["signal"] if len(rollers) == 1 else f"{len(rollers)} rollers", rollers))
+        self.selected = 0
+        self.speed_range = 0
+        self.homing: set[int] = set()
+        self.data.ctrl[:] = [s["start"] for s in self.signals]
+        self.start = self.data.qpos[:7].copy()
+        mujoco.mj_forward(self.model, self.data)
+
+    def press(self, inp: Inputs) -> None:
+        """Act on the buttons. Call once for each new input, not once per physics step."""
+        self.speed_range += bool(inp.slower) - bool(inp.faster)
+        self.speed_range = min(max(self.speed_range, 0), len(SPEED_RANGES) - 1)
+        if self.picks:
+            before = self.selected
+            self.selected = (self.selected + bool(inp.next_mechanism) - bool(inp.previous_mechanism)) % len(self.picks)
+            if inp.select is not None and 0 <= inp.select < len(self.picks):
+                self.selected = inp.select
+            if self.selected != before:
+                self._stop_rollers()
+        if inp.reset_mechanisms:
+            self.homing = {s["actuator_id"] for s in self.signals if s["command"] == "position"}
+            self._stop_rollers()
+        if inp.reset_robot:
+            self.data.qpos[:7] = self.start
+            self.data.qvel[:6] = 0
+
+    def _stop_rollers(self) -> None:
+        for s in self.signals:
+            if s["command"] == "velocity":
+                self.data.ctrl[s["actuator_id"]] = 0
+
+    def step(self, inp: Inputs, camera_azimuth: float = 0.0) -> None:
+        """One physics step. ``camera_azimuth`` is the viewer's, in degrees: pushing the stick drives away from it."""
+        self._move_mechanisms(inp, self.model.opt.timestep)
+        self._push(inp, math.radians(camera_azimuth))
+        mujoco.mj_step(self.model, self.data)
+
+    def _move_mechanisms(self, inp: Inputs, dt: float) -> None:
+        move = deadband(inp.mechanism)
+        picked = self.picks[self.selected][1] if self.picks else []
+        for s in self.signals:
+            i, held = s["actuator_id"], s in picked
+            if s["command"] == "velocity":
+                if held:
+                    self.data.ctrl[i] = move * SPIN[s["units"]]
+                continue
+            span = s["range"]
+            rate = (span[1] - span[0]) / FULL_TRAVEL if span else UNLIMITED_RATE[s["units"]]
+            value = float(self.data.ctrl[i])
+            if held and move:
+                self.homing.discard(i)
+                value += move * rate * dt
+            elif i in self.homing:  # move there, don't jump: a jump would throw the robot over
+                gap = s["start"] - value
+                value += math.copysign(min(abs(gap), rate * dt), gap)
+                if value == s["start"]:
+                    self.homing.discard(i)
+            self.data.ctrl[i] = min(max(value, span[0]), span[1]) if span else value
+
+    def _push(self, inp: Inputs, azimuth: float) -> None:
+        d, m = self.data, self.model
+        d.xfrc_applied[self.robot] = 0
+        if d.xmat[self.robot][8] < UPRIGHT or not d.ncon:
+            return  # tipped over or in the air, so the wheels have nothing to push on
+        scale = SPEED_RANGES[self.speed_range][0]
+        stick = math.hypot(inp.forward, inp.left)
+        k = deadband(stick) / stick * DRIVE_SPEED * scale if stick else 0.0
+        c, s = math.cos(azimuth), math.sin(azimuth)
+        want = k * np.array([c * inp.forward - s * inp.left, s * inp.forward + c * inp.left])
+        push = self.mass * (want - d.qvel[:2]) / CATCH_UP
+        size, most = float(np.hypot(*push)), self.mass * MAX_ACCELERATION
+        push *= min(1.0, most / size) if size else 0.0
+
+        com = d.subtree_com[self.robot]
+        away = d.xipos[1:, :2] - com[:2]
+        turning = d.ximat[1:].reshape(-1, 3, 3)[:, 2, :] ** 2 * m.body_inertia[1:]
+        inertia = float((m.body_mass[1:] * (away**2).sum(1)).sum() + turning.sum())
+        spin = d.xmat[self.robot].reshape(3, 3)[2] @ d.qvel[3:6]  # about the vertical
+        torque = inertia * (deadband(inp.turn) * TURN_SPEED * scale - spin) / CATCH_UP
+        torque = min(max(torque, -most * TURN_ARM), most * TURN_ARM)
+
+        force = np.array([push[0], push[1], 0.0])
+        at_floor = np.array([com[0], com[1], 0.0]) - d.xipos[self.robot]  # MuJoCo applies it at the body's center
+        d.xfrc_applied[self.robot] = [*force, *(np.cross(at_floor, force) + [0, 0, torque])]
+
+    def status(self) -> dict:
+        d = self.data
+        out = {
+            "speed_range": SPEED_RANGES[self.speed_range][1],
+            "speed": float(np.hypot(*d.qvel[:2])),
+            "tipped": bool(d.xmat[self.robot][8] < UPRIGHT),
+            "mechanism": None,
+        }
+        if self.picks:
+            name, signals = self.picks[self.selected]
+            s = signals[0]
+            now = d.actuator_velocity if s["command"] == "velocity" else d.actuator_length
+            out["mechanism"] = {
+                "number": self.selected + 1,
+                "count": len(self.picks),
+                "name": name,
+                "value": float(now[s["actuator_id"]]),
+                "units": s["units"],
+            }
+        return out
