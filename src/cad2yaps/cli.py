@@ -21,9 +21,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument(
         "--velocity", action="append", default=[], metavar="SIGNAL", help="a signal that spins at a speed (repeatable)"
     )
+    p.add_argument("--visual", action="store_true", help="add the colored CAD shapes, to look at in MuJoCo's viewer")
     a = p.parse_args(argv)
     try:
-        result = convert(a.folder, a.out, a.robot_mass, a.velocity)
+        result = convert(a.folder, a.out, a.robot_mass, a.velocity, a.visual)
     except ConvertError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
