@@ -7,3 +7,5 @@ dist/
 /out/
 /private/
 *.zip
+/_site/
+!/tests/data/coupled.zip

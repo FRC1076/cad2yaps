@@ -15,20 +15,22 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import mujoco
 import numpy as np
 import trimesh
+from scipy.spatial.transform import Rotation
 
 # How fast a mechanism answers a position command, in rad/s. The gains follow from it and the mechanism's inertia, so
 # a heavy arm and a light hood respond alike. A placeholder for the real motor and controller, like the armatures.
 RESPONSE = 40.0
 ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
+MIN_MASS = 0.001  # kg, the least a body may weigh, so that MuJoCo does not refuse a massless group
 
 
 class ConvertError(Exception):
@@ -62,9 +64,7 @@ def _text(values: Iterable[float]) -> str:
 
 
 def _quat(r: np.ndarray) -> np.ndarray:
-    q = np.zeros(4)
-    mujoco.mju_mat2Quat(q, np.asarray(r, dtype=float).flatten())
-    return q
+    return Rotation.from_matrix(r).as_quat(canonical=True, scalar_first=True)
 
 
 def _gain(c: dict) -> float:
@@ -129,13 +129,22 @@ def _check_manifest(components: list[dict], velocity: set[str]) -> None:
 
 
 def convert(
-    folder: Path, out: Path, robot_mass: float | None = None, velocity: Iterable[str] = (), visual: bool = False
+    folder: Path,
+    out: Path,
+    robot_mass: float | None = None,
+    velocity: Iterable[str] = (),
+    visual: bool = False,
+    portable: bool = False,
 ) -> Result:
     """Write ``robot.xml``, ``signals.json`` and the collision meshes into ``out``.
 
     ``robot_mass`` is the robot's real mass in kg, if the CAD's total is wrong. ``velocity`` names the signals that
     are spun at a speed (rollers, flywheels) instead of moved to a position. ``visual`` adds the colored CAD shapes for
-    MuJoCo's viewer; YAPS does not draw anything, so it does not need them.
+    MuJoCo's viewer; YAPS does not draw anything, so it does not need them. ``portable`` puts the meshes in a
+    ``meshes`` folder and names them from robot.xml's own folder, so the result can be moved or zipped. YAPS loads the
+    XML as text, with no folder to look in, so it needs the full paths.
+
+    Under Pyodide there is no ``mujoco`` package, so there the web page opens the model with MuJoCo's own web build.
     """
     folder, out, velocity = Path(folder), Path(out).resolve(), set(velocity)
     try:
@@ -176,10 +185,13 @@ def convert(
             f"{sum(g.mass for g in groups):.1f} kg. Weigh the robot and pass --robot-mass."
         )
 
-    out.mkdir(parents=True, exist_ok=True)
+    meshes = out / "meshes" if portable else out
+    meshes.mkdir(parents=True, exist_ok=True)
     root = ET.Element("mujoco", model="cad2yaps_robot")
     # boundmass and boundinertia: a tiny or massless group would make MuJoCo refuse the whole robot.
-    ET.SubElement(root, "compiler", angle="degree", boundmass="0.001", boundinertia="1e-7", balanceinertia="true")
+    ET.SubElement(
+        root, "compiler", angle="degree", boundmass=_text([MIN_MASS]), boundinertia="1e-7", balanceinertia="true"
+    )
     ET.SubElement(root, "option", integrator="implicitfast")
     asset = ET.SubElement(root, "asset")
     world = ET.SubElement(root, "worldbody")
@@ -206,13 +218,13 @@ def convert(
         ET.SubElement(element, "inertial", pos=_text(g.center), mass=_text([g.mass]), fullinertia=_text(i6))
         stem = "base" if c is None else f"component_{i - 1}"
         if visual:
-            _visual_meshes(asset, element, folder / g.file, g.T0, out, stem)
-        bottom = _collision_mesh(folder / g.file, g.T0, out / f"{stem}.stl")
+            _visual_meshes(asset, element, folder / g.file, g.T0, meshes, stem)
+        bottom = _collision_mesh(folder / g.file, g.T0, meshes / f"{stem}.stl")
         if bottom is None:
             notes.append(f"{g.name} has no solid shape, so nothing can touch it.")
             continue
         lowest = min(lowest, bottom)
-        ET.SubElement(asset, "mesh", name=stem, file=str(out / f"{stem}.stl"), maxhullvert="64")
+        ET.SubElement(asset, "mesh", name=stem, file=str(meshes / f"{stem}.stl"), maxhullvert="64")
         geom = ET.SubElement(element, "geom", name=stem, type="mesh", mesh=stem)
         if visual:
             geom.set("group", "3")  # the viewer hides group 3 until asked
@@ -228,15 +240,22 @@ def convert(
     for c in components:
         by_signal.setdefault(c["signal"], []).append(c)
     _couple(root, by_signal)
-    inertias = _signal_inertias(ET.tostring(root, encoding="unicode"), by_signal)
+    inertias = _signal_inertias(groups, by_signal)
     signals = _actuators(root, by_signal, inertias, velocity)
 
+    if portable:
+        for mesh in asset.iter("mesh"):
+            mesh.set("file", f"meshes/{Path(mesh.get('file')).name}")
     ET.indent(root)
     xml = ET.tostring(root, encoding="unicode") + "\n"
-    model = mujoco.MjModel.from_xml_string(xml)  # raises if MuJoCo rejects it
+    if sys.platform != "emscripten":
+        import mujoco
+
+        files = {f"meshes/{p.name}": p.read_bytes() for p in meshes.glob("*.stl")} if portable else None
+        mujoco.MjModel.from_xml_string(xml, files)  # raises if MuJoCo rejects it
     (out / "robot.xml").write_text(xml, encoding="utf-8", newline="\n")
     (out / "signals.json").write_text(json.dumps(signals, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return Result(xml, signals, float(model.body_mass.sum()), notes)
+    return Result(xml, signals, float(sum(max(g.mass, MIN_MASS) for g in groups)), notes)
 
 
 def _joint(element: ET.Element, c: dict, notes: list[str]) -> None:
@@ -319,18 +338,34 @@ def _couple(root: ET.Element, by_signal: dict[str, list[dict]]) -> None:
             ET.SubElement(equality, "joint", joint1=c["joint"], joint2=leader["joint"], polycoef=_text(poly))
 
 
-def _signal_inertias(xml: str, by_signal: dict[str, list[dict]]) -> dict[str, float]:
-    """The mass (or inertia) each signal has to move, from the kinetic energy at a signal speed of 1."""
-    model = mujoco.MjModel.from_xml_string(xml)
-    data = mujoco.MjData(model)
+def _signal_inertias(groups: list[_Group], by_signal: dict[str, list[dict]]) -> dict[str, float]:
+    """The mass (or inertia) each signal has to move, from the kinetic energy at a signal speed of 1.
+
+    Everything is in robot frame at the pose the CAD was exported in, with the chassis held still.
+    """
     out = {}
     for signal, comps in by_signal.items():
-        data.qvel[:] = 0
-        for c in comps:
-            data.qvel[model.joint(c["joint"]).dofadr[0]] = _gain(c)
-        mujoco.mj_forward(model, data)
-        mujoco.mj_energyVel(model, data)
-        out[signal] = 2 * float(data.energy[1])
+        turning = [np.zeros(3) for _ in groups]  # each group's angular velocity
+        moving = [np.zeros(3) for _ in groups]  # and the velocity of its point at the robot's origin
+        energy = 0.0
+        for i, g in enumerate(groups):
+            c = g.component
+            if c is None:
+                continue
+            above = 0 if c["parent_component"] is None else c["parent_component"] + 1
+            turning[i], moving[i] = turning[above], moving[above]
+            r, at = g.T0[:3, :3], g.T0[:3, 3]
+            if any(c is other for other in comps):
+                speed = _gain(c) * (r @ np.array(c["axis"], dtype=float))
+                if c["type"] == "prismatic":
+                    moving[i] = moving[i] + speed
+                else:
+                    turning[i], moving[i] = turning[i] + speed, moving[i] - np.cross(speed, at)
+                energy += ARMATURE["slide" if c["type"] == "prismatic" else "hinge"] * _gain(c) ** 2
+            v = moving[i] + np.cross(turning[i], at + r @ g.center)
+            w = r.T @ turning[i]
+            energy += max(g.mass, MIN_MASS) * float(v @ v) + float(w @ g.inertia @ w)
+        out[signal] = energy
     return out
 
 

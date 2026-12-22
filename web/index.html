@@ -1,0 +1,93 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Copyright (c) 2026, The Pioneer Robotics Developers -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cad2yaps: Onshape robot to MuJoCo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>cad2yaps</h1>
+    <p>Turn an Onshape robot into a robot you can open in MuJoCo's viewer, with its real weight and moving mechanisms. The work happens in this browser. Your CAD is not uploaded anywhere.</p>
+  </header>
+  <main>
+    <section class="card" id="inputs">
+      <h2>1. Onshape export</h2>
+      <p class="hint">In Onshape, right-click the robot's assembly tab and choose Export. Pick URDF, GLTF and Coarse. Then choose the zip that Onshape downloads.</p>
+      <label class="drop" id="drop">
+        <input type="file" id="zip-file" accept=".zip">
+        <span id="drop-text">Choose the export zip, or drop it here</span>
+      </label>
+      <p class="hint">No export handy? <button type="button" class="text" id="sample">Try a small sample robot</button></p>
+      <p class="hint" id="inspect-status" role="status"></p>
+
+      <div id="parts" hidden>
+        <h2>2. Moving parts</h2>
+        <p class="hint" id="parts-hint">Every mate whose name starts with <code>j_</code> moves. If one motor drives several, choose what each one moves with. Tick <b>Reverse</b> if it moves the opposite way, and <b>Spins</b> for a wheel or roller.</p>
+        <div id="suggestions"></div>
+        <div class="table"><table>
+          <thead><tr><th>Part</th><th>Motion</th><th class="link">Moves with</th><th class="link">Reverse</th><th>Spins</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table></div>
+      </div>
+
+      <details>
+        <summary>More settings</summary>
+        <label class="field" id="name-row">Robot name
+          <input type="text" id="name" maxlength="60" autocomplete="off">
+        </label>
+        <label class="field">Real weight of the robot
+          <span><input type="number" id="mass" min="0" step="any" inputmode="decimal" placeholder="use the CAD's">
+          <select id="mass-unit" aria-label="Weight unit"><option value="0.45359237">lb</option><option value="1">kg</option></select></span>
+          <small>If you weighed it. Library parts often lose their weight in the export.</small>
+        </label>
+        <label class="field" id="leave-out-row">Parts to leave out of the shapes
+          <input type="text" id="leave-out" value="origin_cube*" autocomplete="off" spellcheck="false">
+          <small>Names, separated by commas. <code>*</code> stands for anything. Helper cubes below the wheels make the robot lean.</small>
+        </label>
+        <label class="field">cad2ascope config
+          <input type="file" id="config-file" accept=".yaml,.yml">
+          <small>If your robot already has an <code>advantagescope.yaml</code>. It replaces the choices above, except Spins and the weight.</small>
+        </label>
+        <button type="button" class="secondary" id="config-clear" hidden>Remove the config</button>
+      </details>
+
+      <button id="build" type="button" disabled>Build the robot</button>
+    </section>
+
+    <section class="card" id="progress" hidden>
+      <p id="stage" role="status"></p>
+      <progress></progress>
+      <p class="hint" id="elapsed"></p>
+    </section>
+
+    <section class="card bad" id="error" role="alert" hidden>
+      <h2>That didn't work</h2>
+      <p id="error-text"></p>
+    </section>
+
+    <section id="result" hidden>
+      <div class="card">
+        <h2 id="result-title"></h2>
+        <img id="picture" width="800" height="600" alt="">
+        <ul id="facts"></ul>
+        <a class="button" id="download">Download the robot (zip)</a>
+        <h3>Open it in MuJoCo</h3>
+        <ol>
+          <li>Unzip the file. The viewer can't open a robot that is still inside a zip.</li>
+          <li>Start MuJoCo's viewer. <a href="https://github.com/google-deepmind/mujoco/releases" target="_blank" rel="noopener">Download MuJoCo</a> and start <code>bin\simulate.exe</code> on Windows or the MuJoCo app on a Mac. If you have uv, you can run <code>uv run --with mujoco python -m mujoco.viewer</code> instead.</li>
+          <li>Drag <code>robot.xml</code> onto the viewer's window. The sliders under <b>Control</b> move the mechanisms.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <p><span id="version"></span> Built with <a href="https://github.com/FRC1076/cad2ascope">cad2ascope</a>, <a href="https://mujoco.org">MuJoCo</a> and <a href="https://pyodide.org">Pyodide</a>. <a href="licenses.txt">Licenses</a></p>
+  </footer>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

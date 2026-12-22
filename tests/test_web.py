@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The Pioneer Robotics Developers
+"""The web page's Python: natively, and under Pyodide in Node when CAD2YAPS_SITE names a built site."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import pytest
+import yaml
+
+from cad2yaps import web
+from cad2yaps.drive import Driver
+
+EXPORT = Path(__file__).parent / "data" / "coupled.zip"
+OPTIONS = {"name": "Test Robot", "leave_out": ["origin_cube*"], "robot_mass": 50}
+
+
+@pytest.fixture(autouse=True)
+def work(tmp_path, monkeypatch):
+    monkeypatch.setattr(web, "WORK", tmp_path / "work")
+
+
+def build(**options) -> dict:
+    return json.loads(web.build(str(EXPORT), json.dumps(options)))
+
+
+def unzip(data: bytes, to: Path) -> Path:
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        z.extractall(to)
+    (folder,) = to.iterdir()
+    return folder
+
+
+def test_the_zip_opens_wherever_it_is_unzipped(tmp_path):
+    job = build(**OPTIONS)
+    assert "error" not in job, job
+    name, data = web.download()
+    assert name == "Test_Robot-mujoco.zip"
+    robot = unzip(data, tmp_path / "somewhere else")
+    model = mujoco.MjModel.from_xml_path(str(robot / "robot.xml"))
+    assert model.body_mass.sum() == pytest.approx(50)
+    assert {p.name for p in robot.iterdir()} == {
+        "README.txt", "advantagescope.yaml", "meshes", "report.md", "robot.xml", "signals.json",
+    }  # fmt: skip
+    assert str(tmp_path) not in (robot / "robot.xml").read_text(encoding="utf-8")
+    assert "origin_cube*" in yaml.safe_load((robot / "advantagescope.yaml").read_text())["mesh"]["exclude_names"]
+    Driver(robot)  # cad2yaps-drive opens it too
+    assert web.download() == (name, data)
+
+
+def test_a_drivetrain_is_not_a_rivet():
+    folder = Path(build()["folder"])
+    assert (folder / "meshes" / "base.stl").is_file()
+    assert "*[!d]rivet*" in (folder / "advantagescope.yaml").read_text(encoding="utf-8")
+
+
+def test_the_parts_table_becomes_signals():
+    found = json.loads(web.inspect(str(EXPORT)))
+    joints = [m["joint"] for m in found["mates"]]
+    slides = [m["joint"] for m in found["mates"] if m["units"] == "m"]
+    assert set(joints) == {"j_elevator_stage1", "j_elevator_carriage", "j_wrist"}
+    links = {j: {"with": "", "reverse": False} for j in joints}
+    links[slides[1]] = {"with": slides[0], "reverse": False}
+    job = build(links=links, spin=["j_wrist"])
+    by_command = {s["command"]: s for s in job["signals"]}
+    assert by_command["velocity"]["joints"] == ["j_wrist"]
+    assert by_command["position"]["joints"] == slides
+
+
+def test_an_uploaded_config_is_used():
+    first = build(links={"j_wrist": {"with": "", "reverse": True}})
+    config = (Path(first["folder"]) / "advantagescope.yaml").read_text(encoding="utf-8")
+    assert "direction: -1" in config
+    found = json.loads(web.inspect(str(EXPORT), config))
+    assert found["from_config"]
+    assert [m["label"] for m in found["mates"]] == [s["signal"] for s in first["signals"]]
+    job = build(config=config)
+    assert job["signals"] == first["signals"]
+
+
+@pytest.mark.parametrize(
+    ("name", "spins"),
+    [("j_grabberwheel_3", True), ("j_intake_roller", True), ("j_intake_roller_pivot", False), ("j_wrist", False)],
+)
+def test_spinning_parts_are_guessed_from_their_names(name, spins):
+    assert web._spins(name) is spins
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"config": "robot: ["}, "not valid YAML"),
+        ({"config": "robot: 5"}, "the config"),
+        ({"robot_mass": -1}, "more than 0"),
+        ({"links": {"j_nope": {"with": ""}}}, "j_nope"),
+    ],
+)
+def test_problems_come_back_as_messages(options, message):
+    job = build(**options)
+    assert message in job["error"]
+    assert "Something went wrong" not in job["error"]
+
+
+def test_a_file_that_is_not_an_export(tmp_path):
+    bad = tmp_path / "notes.zip"
+    bad.write_bytes(b"hello")
+    for reply in (web.inspect(str(bad)), web.build(str(bad))):
+        assert "not a readable zip" in json.loads(reply)["error"]
+
+
+def numbers(folder: Path) -> list[tuple]:
+    """robot.xml as (tag, key, words), with numbers as floats."""
+    out = []
+    for e in ET.parse(folder / "robot.xml").iter():
+        for key, value in e.attrib.items():
+            try:
+                out.append((e.tag, key, [float(v) for v in value.split()]))
+            except ValueError:
+                out.append((e.tag, key, value))
+    return out
+
+
+@pytest.mark.skipif("CAD2YAPS_SITE" not in os.environ, reason="needs a site from scripts/build-web.py")
+def test_the_browser_makes_the_same_robot(tmp_path):
+    native = build(**OPTIONS)
+    ours = unzip(web.download()[1], tmp_path / "native")
+    runner = Path(__file__).with_name("pyodide_runner.mjs")
+    site = Path(os.environ["CAD2YAPS_SITE"]).resolve()
+    args = ["node", runner, site, EXPORT, json.dumps(OPTIONS), tmp_path / "web.zip"]
+    job = json.loads(subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True).stdout)
+    assert "error" not in job, job
+    assert job["signals"] == native["signals"]
+    assert "meshes/" in job["refused"]  # MuJoCo's web build does refuse a broken robot
+    theirs = unzip((tmp_path / "web.zip").read_bytes(), tmp_path / "web")
+    names = [sorted(p.relative_to(f).as_posix() for p in f.rglob("*")) for f in (ours, theirs)]
+    assert names[0] == names[1]
+    for (tag, key, a), (tag2, key2, b) in zip(numbers(ours), numbers(theirs), strict=True):
+        assert (tag, key) == (tag2, key2)
+        if isinstance(a, str):
+            assert a == b
+        else:
+            np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-7, err_msg=f"{tag} {key}")
+    mujoco.MjModel.from_xml_path(str(theirs / "robot.xml"))
