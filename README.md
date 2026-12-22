@@ -9,7 +9,7 @@ Status: **early.** The model loads and runs through YAPS's `NativePhysicsBridge`
 
 ## In the browser
 
-**https://mrvanloo.github.io/cad2yaps/** does both steps. Drop in the zip that Onshape exports, choose which parts move together or spin, and download a zip with a robot that opens in MuJoCo's viewer. Everything runs in the browser, so the CAD is not uploaded. The page opens each robot in MuJoCo's own web build before offering it, and says if the robot leans.
+**https://frc1076.github.io/cad2yaps/** does both steps. Drop in the zip that Onshape exports, choose which parts move together or spin, and download a zip with a robot that opens in MuJoCo's viewer. Everything runs in the browser, so the CAD is not uploaded. The page opens each robot in MuJoCo's own web build before offering it, and says if the robot leans.
 
 ## On your computer
 
