@@ -48,6 +48,8 @@ The sliders under **Control** move the mechanisms. Press **3** to show or hide t
 uv run --extra drive cad2yaps-drive out
 ```
 
+Convert the robot with `--visual` to see its own colors; without it, the robot is gray. The light and the checkered floor are there either way.
+
 It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. A gamepad works with either window in front. For the keyboard, click the control window first.
 
 - **Driving** follows the camera: pushing the stick drives away from you, even after you orbit the view.

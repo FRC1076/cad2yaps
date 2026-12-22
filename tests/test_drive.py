@@ -9,6 +9,7 @@ import json
 import math
 from collections import defaultdict
 
+import mujoco
 import numpy as np
 import pytest
 from test_convert import COUPLED, edited
@@ -182,6 +183,32 @@ def test_a_folder_without_a_robot_is_explained(tmp_path, capsys):
     assert "Convert the robot with cad2yaps first" in capsys.readouterr().err
     with pytest.raises(ConvertError, match="can't open the robot"):
         Driver(tmp_path)
+
+
+@pytest.mark.parametrize("options", [{}, {"visual": True}, {"portable": True}])
+def test_every_robot_gets_a_light_and_a_checkered_floor(tmp_path, options):
+    convert(COUPLED, tmp_path, **options)
+    before = (tmp_path / "robot.xml").read_bytes()
+    model = Driver(tmp_path).model
+    assert model.nlight == 1
+    assert model.mat_texid[model.geom("floor").matid[0]].max() >= 0
+    assert (tmp_path / "robot.xml").read_bytes() == before  # YAPS reads this file
+
+
+def test_the_raised_elevator_stays_in_its_frame(tmp_path):
+    convert(COUPLED, tmp_path)
+    model = mujoco.MjModel.from_xml_path(str(tmp_path / "robot.xml"))
+    data = mujoco.MjData(model)
+    for name in ("j_elevator_stage1", "j_elevator_carriage"):
+        data.joint(name).qpos = model.joint(name).range[1]
+    mujoco.mj_kinematics(model, data)
+
+    def heights(name):
+        mesh = model.mesh(name)
+        points = model.mesh_vert[mesh.vertadr[0] :][: mesh.vertnum[0]]
+        return (points @ data.geom(name).xmat.reshape(3, 3).T + data.geom(name).xpos)[:, 2]
+
+    assert heights("component_0").min() < heights("base").max() - 0.1
 
 
 @pytest.mark.parametrize(("mass_up_high", "tips"), [(2, False), (60, True)])

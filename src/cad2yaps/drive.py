@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import math
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
 import mujoco
 import numpy as np
 
-from cad2yaps.convert import ConvertError
+from cad2yaps.convert import ConvertError, add_scene
 
 DRIVE_SPEED = 4.0  # m/s at full stick, like cad2ascope's drive
 TURN_SPEED = 2 * math.pi  # rad/s at full stick
@@ -53,13 +54,21 @@ def deadband(value: float) -> float:
     return 0.0 if size < DEADBAND else math.copysign((size - DEADBAND) / (1 - DEADBAND), value)
 
 
+def _load(folder: Path) -> mujoco.MjModel:
+    """robot.xml with a light and a checkered floor, which it only has itself when converted with --visual."""
+    root = ET.fromstring((folder / "robot.xml").read_text(encoding="utf-8"))
+    root.find("compiler").set("meshdir", str(folder.resolve()))  # for --portable, which names meshes from here
+    add_scene(root)
+    return mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
+
+
 class Driver:
     def __init__(self, folder: Path):
         folder = Path(folder)
         try:
             self.signals = json.loads((folder / "signals.json").read_text(encoding="utf-8"))
-            self.model = mujoco.MjModel.from_xml_path(str(folder / "robot.xml"))
-        except (OSError, ValueError) as e:
+            self.model = _load(folder)
+        except (OSError, ValueError, ET.ParseError) as e:
             raise ConvertError(
                 f"cad2yaps can't open the robot in {folder}. Pass the folder it was converted into, and convert the "
                 f"robot again if that folder was moved. ({e})"

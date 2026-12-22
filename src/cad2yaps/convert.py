@@ -196,9 +196,9 @@ def convert(
     ET.SubElement(root, "option", integrator="implicitfast")
     asset = ET.SubElement(root, "asset")
     world = ET.SubElement(root, "worldbody")
-    floor = ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1", conaffinity="3")
+    ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1", conaffinity="3")
     if visual:
-        _scene(root, asset, world, floor)
+        add_scene(root)
     elements: list[ET.Element] = []
     lowest = math.inf
 
@@ -276,8 +276,12 @@ def _joint(element: ET.Element, c: dict, notes: list[str]) -> None:
         notes.append(f"{c['joint']} has only one limit in Onshape, so it is not limited. Set both.")
 
 
-def _scene(root: ET.Element, asset: ET.Element, world: ET.Element, floor: ET.Element) -> None:
-    """Light, and a floor with 1 m squares, so motion is easy to see."""
+def add_scene(root: ET.Element) -> None:
+    """Light, and a floor with 1 m squares, so motion is easy to see. A robot.xml that has them is left alone."""
+    asset, world = root.find("asset"), root.find("worldbody")
+    floor = world.find("geom[@name='floor']")
+    if floor.get("material"):
+        return
     look = ET.SubElement(root, "visual")
     ET.SubElement(look, "headlight", ambient="0.4 0.4 0.4", diffuse="0.5 0.5 0.5", specular="0 0 0")
     ET.SubElement(look, "global", offwidth="1920", offheight="1080")
