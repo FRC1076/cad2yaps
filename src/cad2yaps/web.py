@@ -125,8 +125,7 @@ def starter_config(zip_path: str, name: str, links: dict, leave_out: list[str]) 
     text, count = re.subn(r"(?m)^(  exclude_names: \[.*)\]$", lambda m: f"{m[1]}{extra}]", text)
     if count != 1:
         raise RuntimeError("cad2ascope's starter config no longer has one exclude_names line")
-    # "drivetrain" has "rivet" in it, so cad2ascope 0.6.0's own pattern would drop the chassis.
-    return text.replace('"*rivet*"', '"rivet*", "*[!d]rivet*"')
+    return text
 
 
 def build(zip_path: str, options: str = "{}", progress=None) -> str:
