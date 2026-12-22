@@ -7,12 +7,15 @@
 // A row is a mate and the mates that move with it, or a set of copies such as six grabber wheels. It opens to show
 // every mate in it.
 //
-// const list = cad2Mechanisms(element, { spins: true });
+// const list = cad2Mechanisms(element, { spins: true, ratios: true });
+//                    spins adds a box for parts that spin at a speed. ratios lets a mate move further than the one it
+//                    follows, and asks about stages; the config must then be made with links() ratios.
 // list.show(found)   Returns true if this is another robot than before; then the choices start over.
 //                    found = { robot, mates, suggestions, still }. robot is the assembly's name. With a config, which
 //                    does not list every mate, joints names all the mates that can move. Each mate is { joint, units: "m" | "rad", with, limits,
 //                    endless, rides_on, ratio, parts }, and may have label and spins. Everything after "with" is optional.
-// list.links()       { joint: { with, reverse } }, as cad2ascope's init_text takes it
+//                    With ratios, found.stages lists slides that ride on each other: { name, joints, opposite }.
+// list.links()       { joint: { with, reverse, ratio } }, as cad2ascope's init_text takes it
 // list.spinning()    the joints that spin at a speed, without the ones that follow another
 (function () {
   "use strict";
@@ -53,9 +56,9 @@
     return "";
   }
 
-  window.cad2Mechanisms = function (root, { spins = false } = {}) {
+  window.cad2Mechanisms = function (root, { spins = false, ratios = false } = {}) {
     let mates = [];
-    let sets = []; // copies of one mechanism: { name, joints, answered }
+    let sets = []; // copies of one mechanism, or its stages: { name, joints, answered, stages, opposite, total }
     let still = [];
     let linkable = true;
     let robot = null; // the robot shown last: { name, joints }
@@ -67,14 +70,43 @@
     const mate = (joint) => mates.find((m) => m.joint === joint);
     const leaderOf = (m) => m.with || m.joint;
     const setOf = (joint) => sets.find((s) => s.joints.includes(joint));
-    const together = (s) => s.joints.slice(1).every((j) => mate(j).with === s.joints[0]);
-    const asking = (s) => linkable && !s.answered && s.joints.every((j) => !mate(j).with);
+    // Stages move together only once the person says so, because that also makes the signal the whole distance.
+    const together = (s) => (!s.stages || s.total) && !mate(s.joints[0]).with && s.joints.slice(1).every((j) => mate(j).with === s.joints[0]);
+    const asking = (s) => linkable && !s.answered && (!!s.stages || s.joints.every((j) => !mate(j).with));
+
+    // How many times as far a mate moves as the one it follows.
+    const times = (m) => m.times || (m.with && m.with === m.related && Math.abs(m.ratio)) || 1;
+
+    // How far a mate moves for each unit of its signal. Stages split the whole distance.
+    function ratio(m) {
+      const set = sets.find((s) => s.stages && s.joints[0] === leaderOf(m) && together(s));
+      return times(m) / (set ? set.joints.reduce((sum, j) => sum + times(mate(j)), 0) : 1);
+    }
 
     function moveWith(joint, other) {
-      mate(joint).with = other;
+      const moved = mate(joint);
+      if (moved.with === other) return;
+      moved.with = other;
+      delete moved.times;
       // The mates that moved with this one now move with the mate it joined, so nothing follows a follower.
-      if (other) mates.forEach((m) => { if (m.with === joint) m.with = other; });
+      if (other) mates.forEach((m) => { if (m.with === joint) Object.assign(m, { times: times(m), with: other }); });
     }
+
+    function link(m) {
+      const choice = { with: m.with, reverse: reversed.has(m.joint) };
+      // Without a ratio, the config takes the one from the Onshape relation.
+      if (ratios && (m.times || m.ratio < 0 || (m.with && m.with !== m.related) || ratio(m) !== times(m))) choice.ratio = ratio(m);
+      return choice;
+    }
+
+    // How far stages move in all, as far as every one of them can go along.
+    function wholeRange(set) {
+      const ends = set.joints.map(mate).map((m) => m.limits && m.limits.map((v) => v / ratio(m) / (reversed.has(m.joint) ? -1 : 1)).sort((a, b) => a - b));
+      if (!ends.every(Boolean)) return "";
+      const [lo, hi] = [Math.max(...ends.map((e) => e[0])), Math.min(...ends.map((e) => e[1]))];
+      return lo < hi ? `Slides ${number(lo, 3)} to ${number(hi, 3)} m in all` : "";
+    }
+    const shares = (set) => `The signal is the whole distance. For each meter, ${set.joints.map((j) => `${j} moves ${number(ratio(mate(j)), 3)} m`).join(" and ")}.`;
 
     // Many teams give every assembly the same name, so the mates must be mostly the same too.
     function sameRobot(a, b) {
@@ -119,8 +151,8 @@
           open.add(rows().find((r) => r.members.includes(m)).key); // the mate can move to another row; keep it in view
           draw();
         };
-        const ratio = m.ratio && m.ratio !== 1 && m.with && m.with === m.related;
-        cells.push(el("td", {}, pick, ratio ? el("small", { textContent: ` moves ${number(m.ratio, 3)} times as far, from Onshape` }) : ""));
+        const fromCad = !ratios && m.ratio && m.ratio !== 1 && m.with && m.with === m.related;
+        cells.push(el("td", {}, pick, ratios && follows ? timesBox(m) : "", fromCad ? el("small", { textContent: ` moves ${number(m.ratio, 3)} times as far, from Onshape` }) : ""));
         const box = control("reverse " + m.joint, el("input", { type: "checkbox", checked: reversed.has(m.joint), ariaLabel: `Reverse ${m.joint}` }));
         box.onchange = () => { box.checked ? reversed.add(m.joint) : reversed.delete(m.joint); draw(); };
         cells.push(el("td", {}, box));
@@ -133,12 +165,40 @@
       return el("tr", {}, ...cells);
     }
 
+    function timesBox(m) {
+      const box = control("times " + m.joint, el("input", { type: "number", min: "0", step: "any", value: String(Number(times(m).toFixed(6))), ariaLabel: `How many times as far ${m.joint} moves as ${m.with}` }));
+      const wrong = el("small", { role: "alert", className: "times-wrong", hidden: true, textContent: "Enter a number above 0. To move it the other way, tick Reverse." });
+      // The list is not drawn again here: that would lose the click that ended the typing.
+      box.oninput = () => {
+        const ok = Number(box.value) > 0;
+        wrong.hidden = ok;
+        if (ok) m.times = Number(box.value);
+        const set = setOf(leaderOf(m));
+        if (!set || !set.stages || !together(set)) return;
+        const row = box.closest(".mech");
+        row.querySelector(".shares").textContent = shares(set);
+        row.querySelector(".moves").textContent = wholeRange(set) || range(mate(set.joints[0]));
+      };
+      box.onchange = () => { if (!(Number(box.value) > 0)) box.value = String(Number(times(m).toFixed(6))); };
+      return el("div", { className: "times" }, box, " times as far", wrong);
+    }
+
     function question(set) {
       const n = set.joints.length;
+      const ask = set.stages ? `Does one motor move ${n === 2 ? "both" : `all ${n}`} stages at the same time?` : `Does one motor drive all ${n}?`;
       const answer = (yes) => () => {
+        const [first, ...others] = set.joints;
+        moveWith(first, "");
+        others.forEach((j) => moveWith(j, yes ? first : ""));
+        if (set.stages && (yes || set.total)) {
+          // All stages must go the same way, even if a mate's own direction points back.
+          for (const j of others) {
+            const back = yes && reversed.has(first) !== set.opposite.includes(j);
+            back ? reversed.add(j) : reversed.delete(j);
+          }
+          set.total = yes;
+        }
         set.answered = true;
-        set.joints.forEach((j) => moveWith(j, ""));
-        if (yes) set.joints.slice(1).forEach((j) => moveWith(j, set.joints[0]));
         draw();
       };
       const joined = together(set);
@@ -148,9 +208,10 @@
         b.onclick = answer(yes);
         return b;
       };
-      return el("div", { className: joined || set.answered ? "ask answered" : "ask", role: "group", ariaLabel: `Does one motor drive all ${n}?` },
-        el("p", {}, el("b", { textContent: `Does one motor drive all ${n}?` })),
-        button(true, "Yes, move them together"), button(false, "No, each has its own motor"));
+      return el("div", { className: joined || set.answered ? "ask answered" : "ask", role: "group", ariaLabel: ask },
+        el("p", {}, el("b", { textContent: ask }), set.stages ? " If they move one after another, choose No." : ""),
+        button(true, "Yes, move them together"), button(false, set.stages ? "No, set each one" : "No, each has its own motor"),
+        set.stages && joined ? el("p", { className: "shares", textContent: shares(set) }) : "");
     }
 
     function drawRow(row) {
@@ -160,6 +221,7 @@
       const ranges = new Set(members.map(range));
       const name = title(set ? set.name : first.label || first.joint);
       let moves = ranges.size === 1 ? range(first) : members.every((m) => m.units === "m") ? "Slides, different ranges" : "Turns, different ranges";
+      if (set && set.stages && together(set)) moves = wholeRange(set) || moves;
       if (spins && spinning.has(leaderOf(first)) && !first.endless) moves += ", used as a spinning part";
       let how = "";
       if (set && row.asks) how = "One motor or several?";
@@ -181,8 +243,8 @@
       const head = ["Mate", "From the CAD", ...(linkable ? ["Moves with", "Reverse"] : []), ...(spins ? ["Spins"] : [])];
       const box = el("details", { className: flag ? "mech flagged" : "mech", open: open.has(key) },
         control("row " + key, el("summary", {},
-          el("span", { className: "mech-name", textContent: set ? `${name} ×${members.length}` : name }),
-          el("span", { textContent: moves }), el("span", { textContent: how }),
+          el("span", { className: "mech-name", textContent: !set ? name : set.stages ? `${name}, ${set.joints.length} stages` : `${name} ×${members.length}` }),
+          el("span", { className: "moves", textContent: moves }), el("span", { textContent: how }),
           flag ? el("span", { className: "flag", textContent: flag }) : "")),
         el("div", { className: "mech-body" },
           ...row.problems.map((text) => el("p", { className: "problem", textContent: text })),
@@ -234,12 +296,12 @@
         linkable = !found.from_config;
         const was = kept[linkable] || { mates: [], sets: [], reversed: [], spinning: new Set() };
         const before = new Map(was.mates.map((m) => [m.joint, m]));
-        const answered = new Set(was.sets.filter((s) => s.answered).map((s) => s.joints[0]));
+        const answered = new Map(was.sets.filter((s) => s.answered).map((s) => [s.joints[0], s]));
         const units = new Map(found.mates.map((m) => [m.joint, m.units]));
         mates = found.mates.map((m) => {
           const old = before.get(m.joint);
           const keep = linkable && old && old.units === m.units && (!old.with || units.get(old.with) === m.units);
-          return { ...m, related: m.with, with: keep ? old.with : m.with };
+          return { ...m, related: m.with, with: keep ? old.with : m.with, ...(keep && old.times ? { times: old.times } : {}) };
         });
         // A new mate can follow one that the person linked to another. Nothing may follow a follower.
         for (const m of mates) {
@@ -250,10 +312,16 @@
           }
           if (m.with === m.joint) m.with = "";
         }
-        sets = found.suggestions.map((s) => ({ ...s, answered: answered.has(s.joints[0]) }));
+        const stages = ratios && found.stages ? found.stages.map((s) => ({ ...s, stages: true })) : [];
+        sets = [...found.suggestions, ...stages].map((s) => {
+          const old = answered.get(s.joints[0]);
+          return { ...s, answered: !!old, total: !!old && !!old.total };
+        });
         still = found.still || [];
         reversed.clear();
         for (const j of was.reversed) if (units.has(j)) reversed.add(j);
+        // A relation with a ratio below 0 shows as Reverse, because the number box takes only numbers above 0.
+        if (ratios) for (const m of mates) if (!before.has(m.joint) && m.ratio < 0) reversed.add(m.joint);
         spinning.clear();
         for (const m of mates) if (before.has(m.joint) ? was.spinning.has(m.joint) : m.spins) spinning.add(m.joint);
         open.clear();
@@ -262,7 +330,7 @@
         draw();
         return another;
       },
-      links: () => (linkable ? Object.fromEntries(mates.map((m) => [m.joint, { with: m.with, reverse: reversed.has(m.joint) }])) : {}),
+      links: () => (linkable ? Object.fromEntries(mates.map((m) => [m.joint, link(m)])) : {}),
       spinning: () => mates.filter((m) => !m.with && spinning.has(m.joint)).map((m) => m.joint),
     };
   };
