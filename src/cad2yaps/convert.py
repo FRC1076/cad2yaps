@@ -30,6 +30,7 @@ from scipy.spatial.transform import Rotation
 RESPONSE = 40.0
 ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
+WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, so that nothing but our floor touches it
 MIN_MASS = 0.001  # kg, the least a body may weigh, so that MuJoCo does not refuse a massless group
 
 
@@ -195,7 +196,7 @@ def convert(
     ET.SubElement(root, "option", integrator="implicitfast")
     asset = ET.SubElement(root, "asset")
     world = ET.SubElement(root, "worldbody")
-    floor = ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1")
+    floor = ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1", conaffinity="3")
     if visual:
         _scene(root, asset, world, floor)
     elements: list[ET.Element] = []
@@ -219,7 +220,8 @@ def convert(
         stem = "base" if c is None else f"component_{i - 1}"
         if visual:
             _visual_meshes(asset, element, folder / g.file, g.T0, meshes, stem)
-        bottom = _collision_mesh(folder / g.file, g.T0, meshes / f"{stem}.stl")
+        mesh = _solid(folder / g.file)
+        bottom = mesh and _write_hull(mesh, g.T0, meshes / f"{stem}.stl")
         if bottom is None:
             notes.append(f"{g.name} has no solid shape, so nothing can touch it.")
             continue
@@ -228,7 +230,9 @@ def convert(
         geom = ET.SubElement(element, "geom", name=stem, type="mesh", mesh=stem)
         if visual:
             geom.set("group", "3")  # the viewer hides group 3 until asked
-        if c is not None:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
+        if c is None:
+            _keep_wheels_off_other_floors(asset, element, geom, mesh, bottom, meshes)
+        else:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
             geom.set("contype", "0")
     elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
     if components:
@@ -289,7 +293,7 @@ def _scene(root: ET.Element, asset: ET.Element, world: ET.Element, floor: ET.Ele
 def _visual_meshes(asset: ET.Element, body: ET.Element, glb: Path, T0: np.ndarray, out: Path, stem: str) -> None:
     """The CAD shapes, one mesh per color, which nothing can touch and which add no mass."""
     if not glb.is_file():
-        return  # _collision_mesh explains
+        return  # _solid explains
     by_color: dict[tuple[int, ...], list[trimesh.Trimesh]] = {}
     for part in trimesh.load(glb, force="scene").dump(concatenate=False):
         if isinstance(part, trimesh.Trimesh) and len(part.faces):
@@ -307,13 +311,15 @@ def _visual_meshes(asset: ET.Element, body: ET.Element, glb: Path, T0: np.ndarra
         ET.SubElement(body, "geom", look | {"contype": "0", "conaffinity": "0"})
 
 
-def _collision_mesh(glb: Path, T0: np.ndarray, stl: Path) -> float | None:
-    """Write the part's convex hull in its joint frame. Returns its lowest point in robot frame, None if not solid."""
+def _solid(glb: Path) -> trimesh.Trimesh | None:
     if not glb.is_file():
         raise ConvertError(f"{glb} is missing. Build the robot folder again with cad2ascope.")
     mesh = trimesh.load(glb, force="mesh")
-    if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
-        return None
+    return mesh if isinstance(mesh, trimesh.Trimesh) and len(mesh.faces) else None
+
+
+def _write_hull(mesh: trimesh.Trimesh, T0: np.ndarray, stl: Path) -> float | None:
+    """Write the part's convex hull in its joint frame. Returns its lowest point in robot frame, None if not solid."""
     try:
         hull = mesh.convex_hull
     except Exception:  # scipy's QhullError: every point in one plane
@@ -324,6 +330,31 @@ def _collision_mesh(glb: Path, T0: np.ndarray, stl: Path) -> float | None:
     hull.apply_transform(np.linalg.inv(T0))
     hull.export(stl)
     return bottom
+
+
+def _keep_wheels_off_other_floors(
+    asset: ET.Element, body: ET.Element, geom: ET.Element, mesh: trimesh.Trimesh, bottom: float, out: Path
+) -> None:
+    """Let the chassis stand on its wheels only on the floor in robot.xml.
+
+    A simulator that adds its own wheels, like YAPS, needs the CAD's wheels out of the way or they drag. So the whole
+    chassis touches only our floor (contact bit 2), and a copy without the wheels touches everything else.
+    """
+    v, cut = mesh.vertices, bottom + WHEEL_HEIGHT
+    low, high = v[mesh.edges[:, 0]], v[mesh.edges[:, 1]]  # every edge is listed in both directions
+    crossing = (low[:, 2] < cut) & (high[:, 2] > cut)
+    low, high = low[crossing], high[crossing]
+    at_cut = low + (high - low) * ((cut - low[:, 2]) / (high[:, 2] - low[:, 2]))[:, None]
+    above = trimesh.Trimesh(np.vstack([v[v[:, 2] >= cut], at_cut]), process=False)
+    if _write_hull(above, np.eye(4), out / "base_above_wheels.stl") is None:
+        return
+    geom.set("contype", "2")
+    geom.set("conaffinity", "0")
+    name = "base_above_wheels"
+    ET.SubElement(asset, "mesh", name=name, file=str(out / f"{name}.stl"), maxhullvert="64")
+    copy = ET.SubElement(body, "geom", name=name, type="mesh", mesh=name)
+    if geom.get("group"):
+        copy.set("group", geom.get("group"))
 
 
 def _couple(root: ET.Element, by_signal: dict[str, list[dict]]) -> None:
