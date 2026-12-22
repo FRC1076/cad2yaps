@@ -16,7 +16,12 @@
   "use strict";
 
   const el = (tag, props = {}, ...children) => {
-    const e = Object.assign(document.createElement(tag), props);
+    const e = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      // As attributes, because older browsers ignore the properties: ariaLabel is aria-label.
+      if (key === "role" || key.startsWith("aria")) e.setAttribute(key.replace("aria", "aria-").toLowerCase(), value);
+      else e[key] = value;
+    }
     e.append(...children.filter((c) => c !== null && c !== ""));
     return e;
   };
@@ -54,6 +59,7 @@
     const reversed = new Set();
     const spinning = new Set();
     const open = new Set();
+    const kept = {}; // the choices made without a config (true) and with one (false), so neither changes the other
 
     const mate = (joint) => mates.find((m) => m.joint === joint);
     const leaderOf = (m) => m.with || m.joint;
@@ -72,7 +78,7 @@
       const byKey = new Map();
       for (const m of mates) {
         const set = setOf(leaderOf(m));
-        const key = set ? "set " + set.name : leaderOf(m);
+        const key = set ? "set " + set.joints[0] : leaderOf(m); // two sets can have the same name
         if (!byKey.has(key)) byKey.set(key, { key, set, members: [] });
         byKey.get(key).members.push(m);
       }
@@ -99,7 +105,11 @@
           if (o !== m && !o.with && o.units === m.units) pick.append(new Option(o.joint, o.joint));
         }
         pick.value = m.with;
-        pick.onchange = () => { moveWith(m.joint, pick.value); draw(); };
+        pick.onchange = () => {
+          moveWith(m.joint, pick.value);
+          open.add(rows().find((r) => r.members.includes(m)).key); // the mate can move to another row; keep it in view
+          draw();
+        };
         const ratio = m.ratio && m.ratio !== 1 && m.with && m.with === m.related;
         cells.push(el("td", {}, pick, ratio ? el("small", { textContent: ` moves ${number(m.ratio, 3)} times as far, from Onshape` }) : ""));
         const box = control("reverse " + m.joint, el("input", { type: "checkbox", checked: reversed.has(m.joint), ariaLabel: `Reverse ${m.joint}` }));
@@ -125,7 +135,7 @@
       const joined = together(set);
       const button = (yes, text) => {
         const chosen = (yes && joined) || (!yes && set.answered && !joined);
-        const b = control(`${yes ? "join" : "split"} ${set.name}`, el("button", { type: "button", textContent: text, ariaPressed: String(chosen) }));
+        const b = control(`${yes ? "join" : "split"} ${set.joints[0]}`, el("button", { type: "button", textContent: text, ariaPressed: String(chosen) }));
         b.onclick = answer(yes);
         return b;
       };
@@ -188,13 +198,16 @@
       const summary = mates.length
         ? `${plural(all.length, "mechanism")} from ${plural(mates.length, linkable ? "moving mate" : "signal")}. ${todo.length ? `${todo.join(" and ")}. You can build without changing anything.` : "Open one to see or change it."}`
         : "Nothing moves in this export. To make a mate move, start its name with j_ in Onshape, such as j_arm, and export again.";
-      const names = still.slice(0, 12).join(", ") + (still.length > 12 ? ` and ${still.length - 12} more` : "");
+      const stays = (joints, why) => {
+        if (!joints.length) return "";
+        const names = joints.slice(0, 12).join(", ") + (joints.length > 12 ? ` and ${joints.length - 12} more` : "");
+        return el("p", { className: "mech-still", textContent: `${plural(joints.length, "mate")} will stay still, because ${why}: ${names}.` });
+      };
       root.replaceChildren(
         el("p", { className: "mech-count", role: "status", textContent: summary }),
         ...all.map(drawRow),
-        still.length
-          ? el("p", { className: "mech-still", textContent: `${plural(still.length, "mate")} will stay still, because the name doesn't start with j_: ${names}.` })
-          : "");
+        stays(still.filter((j) => !j.startsWith("j_")), "the name doesn't start with j_"),
+        stays(still.filter((j) => j.startsWith("j_")), "the name can have only letters, numbers and underscores after j_"));
       if (focused) {
         const again = [...root.querySelectorAll("[data-key]")].find((n) => n.dataset.key === focused);
         if (again) again.focus();
@@ -204,29 +217,36 @@
     return {
       // A new export of the same robot keeps the choices made for mates that are still there.
       show(found) {
-        const before = new Map(mates.map((m) => [m.joint, m]));
-        const answered = new Set(sets.filter((s) => s.answered).map((s) => s.name));
-        const units = new Map(found.mates.map((m) => [m.joint, m.units]));
-        const wasSpinning = new Set(spinning);
+        kept[linkable] = { mates, sets, reversed: [...reversed], spinning: new Set(spinning) };
         linkable = !found.from_config;
+        const was = kept[linkable] || { mates: [], sets: [], reversed: [], spinning: new Set() };
+        const before = new Map(was.mates.map((m) => [m.joint, m]));
+        const answered = new Set(was.sets.filter((s) => s.answered).map((s) => s.joints[0]));
+        const units = new Map(found.mates.map((m) => [m.joint, m.units]));
         mates = found.mates.map((m) => {
           const old = before.get(m.joint);
           const keep = linkable && old && old.units === m.units && (!old.with || units.get(old.with) === m.units);
           return { ...m, related: m.with, with: keep ? old.with : m.with };
         });
-        sets = found.suggestions.map((s) => ({ ...s, answered: answered.has(s.name) }));
+        // A new mate can follow one that the person linked to another. Nothing may follow a follower.
+        for (const m of mates) {
+          const seen = new Set([m.joint]);
+          while (m.with && mate(m.with).with && !seen.has(m.with)) {
+            seen.add(m.with);
+            m.with = mate(m.with).with;
+          }
+          if (m.with === m.joint) m.with = "";
+        }
+        sets = found.suggestions.map((s) => ({ ...s, answered: answered.has(s.joints[0]) }));
         still = found.still || [];
-        for (const j of reversed) if (!units.has(j)) reversed.delete(j);
+        reversed.clear();
+        for (const j of was.reversed) if (units.has(j)) reversed.add(j);
         spinning.clear();
-        for (const m of mates) if (before.has(m.joint) ? wasSpinning.has(m.joint) : m.spins) spinning.add(m.joint);
+        for (const m of mates) if (before.has(m.joint) ? was.spinning.has(m.joint) : m.spins) spinning.add(m.joint);
         open.clear();
         const flagged = rows().filter((r) => r.asks || r.problems.length);
         if (flagged.length <= 3) flagged.forEach((r) => open.add(r.key));
         draw();
-      },
-      clear() {
-        mates = sets = still = [];
-        root.replaceChildren();
       },
       links: () => (linkable ? Object.fromEntries(mates.map((m) => [m.joint, { with: m.with, reverse: reversed.has(m.joint) }])) : {}),
       spinning: () => mates.filter((m) => !m.with && spinning.has(m.joint)).map((m) => m.joint),

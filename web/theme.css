@@ -13,13 +13,17 @@
   color-scheme: light dark;
   --dark-ink: #33235a; /* text on the tool's ink, in both themes */
   --purple: #614994; /* Pioneer Purple */
-  --paper: light-dark(#ffffff, #2a1d47);
-  --ink: light-dark(#33235a, #f4f0fc);
-  --number: light-dark(#614994, #b9a3e8);
-  --quiet: light-dark(#ece8f5, #3b2c5e);
+  --paper: #ffffff;
+  --ink: #33235a;
+  --number: #614994;
+  --quiet: #ece8f5;
   --spot: #8ecbf2;
   --gutter: clamp(20px, 3.6vw, 48px);
   --display: Prompt, "Trebuchet MS", sans-serif;
+}
+/* Not light-dark(), which Safari has only since 17.5 */
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #2a1d47; --ink: #f4f0fc; --number: #b9a3e8; --quiet: #3b2c5e; }
 }
 :root[data-tool="yaps"] { --spot: #ff9a7f; }
 :root[data-tool="mosim"] { --spot: #7ed9a6; }
@@ -39,6 +43,8 @@ a:hover { text-decoration-thickness: 3px; }
 code { font: inherit; font-weight: 400; overflow-wrap: anywhere; }
 small, .small { font-size: 15px; }
 :focus-visible, .drop:has(input:focus-visible) { outline: 3px solid currentColor; outline-offset: 3px; }
+/* White text on purple: draw the outline inside, because white can't be seen on the page around the button. */
+button.main:focus-visible, .button.main:focus-visible, .go:focus-visible, .ask button[aria-pressed="true"]:focus-visible { outline-color: #ffffff; outline-offset: -7px; }
 
 /* Controls */
 button, select, input { font: inherit; color: inherit; }
