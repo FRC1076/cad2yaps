@@ -1,9 +1,9 @@
 {
   "tool": "cad2ascope",
-  "tool_version": "0.5.0",
+  "tool_version": "0.7.0",
   "source": {
     "input": "coupled.zip",
-    "sha256": "c060c5a516d1b7b2dc51f87548d69ddfcf2d76e4ad7479a9b4b165b70d45f4bb",
+    "sha256": "4f987030061ea7ee510f889e492c5d6b8daa94d83cb181b3675f17d28d09c641",
     "onshape_url": null,
     "configuration": null,
     "version": "latest",
@@ -25,36 +25,39 @@
     "file": "model.glb",
     "links": [
       "drivetrain",
-      "ascope_origin"
+      "ascope_origin",
+      "upright_left",
+      "upright_right"
     ],
-    "source_triangles": 12,
-    "triangles": 12,
-    "bytes": 1896,
+    "source_triangles": 36,
+    "triangles": 36,
+    "bytes": 3336,
     "mass": {
-      "mass_kg": 14.7,
+      "mass_kg": 15.24,
       "center_of_mass": [
-        0.02,
-        0.05,
-        0.15
+        0.0245,
+        0.048228346,
+        0.167716535
       ],
       "inertia": [
         [
-          0.6125,
-          0.0,
-          0.0
+          0.780581200787,
+          0.0033075,
+          -0.033075
         ],
         [
-          0.0,
-          0.6125,
-          0.0
+          0.0033075,
+          0.811399585433,
+          0.013021653543
         ],
         [
-          0.0,
-          0.0,
-          1.2005
+          -0.033075,
+          0.013021653543,
+          1.234147715354
         ]
       ],
-      "parts": 1,
+      "parts": 3,
+      "parts_with_set_mass": 0,
       "parts_without_mass": 0,
       "parts_without_material": 0,
       "volume_without_material_m3": 0.0
@@ -137,6 +140,7 @@
           ]
         ],
         "parts": 1,
+        "parts_with_set_mass": 0,
         "parts_without_mass": 0,
         "parts_without_material": 0,
         "volume_without_material_m3": 0.0
@@ -218,6 +222,7 @@
           ]
         ],
         "parts": 1,
+        "parts_with_set_mass": 0,
         "parts_without_mass": 0,
         "parts_without_material": 0,
         "volume_without_material_m3": 0.0
@@ -299,6 +304,7 @@
           ]
         ],
         "parts": 1,
+        "parts_with_set_mass": 0,
         "parts_without_mass": 0,
         "parts_without_material": 1,
         "volume_without_material_m3": 0.0015
@@ -308,13 +314,13 @@
   "frozen_joints": [],
   "cameras": [],
   "frames": [],
-  "triangles_total": 48,
+  "triangles_total": 72,
   "mesh": {
     "triangle_budget": 300000,
-    "source_triangles": 48,
-    "after_filters": 48,
-    "after_cleanup": 48,
-    "output_triangles": 48,
+    "source_triangles": 72,
+    "after_filters": 72,
+    "after_cleanup": 72,
+    "output_triangles": 72,
     "per_part_cap": null,
     "capped_parts": 0,
     "excluded_by_pattern": {},
@@ -326,6 +332,14 @@
     "largest_kept_parts": [
       {
         "name": "drivetrain",
+        "triangles": 12
+      },
+      {
+        "name": "upright_left",
+        "triangles": 12
+      },
+      {
+        "name": "upright_right",
         "triangles": 12
       },
       {
@@ -343,8 +357,8 @@
     ]
   },
   "mass": {
-    "total_kg": 21.4515,
-    "parts": 4,
+    "total_kg": 21.9915,
+    "parts": 6,
     "parts_without_mass": 0,
     "parts_without_material": 1,
     "largest_without_material": [
@@ -352,7 +366,9 @@
         "part": "wrist",
         "volume_m3": 0.0015
       }
-    ]
+    ],
+    "set_masses": [],
+    "unused_masses": []
   },
   "warnings": []
 }
