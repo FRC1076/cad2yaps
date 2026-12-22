@@ -233,6 +233,30 @@ def test_collision_shapes_sit_where_the_cad_is(tmp_path):
     assert lowest == pytest.approx(0.001, abs=1e-5)
 
 
+def test_only_our_floor_touches_the_wheels(tmp_path):
+    """A simulator that adds its own wheels must not have the CAD's wheels dragging on its carpet."""
+    model, data = load(convert(COUPLED, tmp_path))
+    mujoco.mj_forward(model, data)
+    height = data.body("robot").xpos[2]
+    while data.time < 1:
+        mujoco.mj_step(model, data)
+    assert data.body("robot").xpos[2] == pytest.approx(height, abs=0.003)  # stands on the wheels here
+
+    model.geom("floor").conaffinity = 1  # like any other floor
+    lowest = {}
+    for name in ("base", "base_above_wheels"):
+        g = data.geom(name)
+        mesh = model.mesh(model.geom(name).dataid[0])
+        points = model.mesh_vert[mesh.vertadr[0] : mesh.vertadr[0] + mesh.vertnum[0]] @ g.xmat.reshape(3, 3).T + g.xpos
+        lowest[name] = points[:, 2].min()
+    assert lowest["base_above_wheels"] - lowest["base"] == pytest.approx(0.02, abs=1e-4)
+    mujoco.mj_forward(model, data)
+    assert data.ncon == 0
+    while data.time < 2:
+        mujoco.mj_step(model, data)
+    assert data.body("robot").xpos[2] == pytest.approx(height - 0.02, abs=0.003)  # down to the chassis itself
+
+
 def test_no_mechanism_can_hit_its_own_chassis(tmp_path):
     model, _ = load(convert(COUPLED, tmp_path))
     excluded = {(int(s) >> 16, int(s) & 0xFFFF) for s in model.exclude_signature}

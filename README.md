@@ -64,7 +64,7 @@ In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then 
 
 - **Motors.** The gains and motor inertia are placeholders. Every mechanism follows its command about equally fast, with no limit on force.
 - **Collision shapes.** Each group is one convex hull, so an intake can't hold a game piece. Mechanisms don't collide with each other or with the chassis.
-- **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving.
+- **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving. The bottom 2 cm of the chassis touches only the floor in `robot.xml`, so the CAD's wheels don't drag in a simulator that adds its own.
 
 ## The web page
 
