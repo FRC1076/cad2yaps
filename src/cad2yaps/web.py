@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The Pioneer Robotics Developers
+"""What the web page's worker (web/worker.js) calls under Pyodide: an Onshape export in, a zip for MuJoCo out.
+
+This is the only module that runs cad2ascope. It uses cad2ascope the way cad2ascope's own page does, and hands the
+finished robot folder to ``convert``. Each call takes and returns plain values (JSON text and bytes), and everything
+stays in Pyodide's in-memory file system. The tests run it natively too.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import io
+import json
+import re
+import shutil
+import traceback
+import zipfile
+from pathlib import Path
+
+from cad2yaps import __version__
+from cad2yaps.convert import ConvertError, convert
+
+WORK = Path("/work/out")
+ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # fixed, so the same robot always zips to the same bytes
+SPINS = ("*wheel*", "*roller*", "*spindexer*")  # names that usually mean a part that spins freely
+SPIN_NOT = ("*pivot*", "*arm*", "*hood*", "*turret*", "*deploy*")
+
+README = """\
+{name}: a MuJoCo robot made from an Onshape export by cad2yaps {version}.
+
+To open it
+1. Unzip this file first. The viewer can't open a robot that is still inside a zip.
+2. Open MuJoCo's viewer. Either:
+   - download MuJoCo from https://github.com/google-deepmind/mujoco/releases and start it
+     (Windows: bin\\simulate.exe. Mac: the MuJoCo app), or
+   - with uv installed, run: uv run --with mujoco python -m mujoco.viewer
+3. Drag robot.xml onto the viewer's window. Keep the meshes folder next to robot.xml.
+
+The sliders under Control move the mechanisms. Press 3 to show or hide the collision shapes, and 2 for the CAD shapes.
+
+What is in here
+- robot.xml: the robot, {mass:.1f} kg ({pounds:.0f} lb), on a flat floor
+- meshes: its shapes
+- signals.json: for each mechanism, its actuator number, units, range and starting value
+- advantagescope.yaml: the settings used, which you can edit and use again on the page
+- report.md: cad2ascope's report on the export
+
+Motor strength is a placeholder: every mechanism follows its slider about equally fast. The robot has no drivetrain here.
+This file holds your team's CAD, so share it only with people who may see it.
+"""
+
+_name = ""
+
+
+def _error(e: BaseException) -> str:
+    from cad2ascope.errors import CadError
+
+    if isinstance(e, CadError | ConvertError):
+        return json.dumps({"error": str(e)})
+    detail = "".join(traceback.format_exception_only(type(e), e)).strip()
+    if isinstance(e, MemoryError):
+        return json.dumps({"error": "out of memory", "fatal": True})
+    return json.dumps({"error": f"Something went wrong inside cad2yaps ({detail}).", "fatal": True})
+
+
+def _spins(name: str) -> bool:
+    """Whether to tick "Spins" to begin with. Only a guess from the name: the person can change it."""
+    name = name.lower()
+    return any(fnmatch.fnmatch(name, p) for p in SPINS) and not any(fnmatch.fnmatch(name, p) for p in SPIN_NOT)
+
+
+def inspect(zip_path: str, config_text: str = "") -> str:
+    """The moving parts for the page's table: {"mates": [{joint, units, with, spins}], "suggestions": [...]}.
+
+    With a config, there is one row per signal and nothing to link, because the config already says so.
+    """
+    from cad2ascope.export import load_export
+    from cad2ascope.inspect_cmd import mechanisms
+
+    try:
+        if config_text:
+            data = _yaml(config_text)
+            mates, seen = [], set()
+            for joint, entry in (data.get("joints") or {}).items():
+                signal = entry["signal"]
+                if signal in seen:
+                    continue
+                seen.add(signal)
+                units = data["signals"][signal]["units"]
+                mates.append({"joint": joint, "label": signal, "units": units, "with": "", "spins": _spins(signal)})
+            return json.dumps({"mates": mates, "suggestions": [], "from_config": True})
+        with load_export(Path(zip_path)) as export:
+            found = mechanisms(export.robot)
+        for m in found["mates"]:
+            m["label"] = m["joint"].removeprefix("j_")
+            m["spins"] = m["units"] == "rad" and _spins(m["joint"])
+        return json.dumps(found | {"from_config": False})
+    except BaseException as e:  # noqa: BLE001 (every failure goes back to the page as a message)
+        return _error(e)
+
+
+def _yaml(text: str) -> dict:
+    """The config, checked by cad2ascope so that its mistakes are explained in its words."""
+    import yaml
+    from cad2ascope.config import parse_config
+    from cad2ascope.errors import CadError
+
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise CadError(f"The config is not valid YAML: {e}") from None
+    parse_config(data, source="the config")
+    return data
+
+
+def starter_config(zip_path: str, name: str, links: dict, leave_out: list[str]) -> str:
+    """cad2ascope's starter config for this export, with more parts left out of the shapes."""
+    from cad2ascope.export import load_export
+    from cad2ascope.inspect_cmd import init_text
+
+    with load_export(Path(zip_path)) as export:
+        text = init_text(export.robot, name=name or None, links=links)
+    extra = "".join(f", {json.dumps(p)}" for p in leave_out)
+    text, count = re.subn(r"(?m)^(  exclude_names: \[.*)\]$", lambda m: f"{m[1]}{extra}]", text)
+    if count != 1:
+        raise RuntimeError("cad2ascope's starter config no longer has one exclude_names line")
+    # "drivetrain" has "rivet" in it, so cad2ascope 0.6.0's own pattern would drop the chassis.
+    return text.replace('"*rivet*"', '"rivet*", "*[!d]rivet*"')
+
+
+def build(zip_path: str, options: str = "{}", progress=None) -> str:
+    """Build the robot into ``WORK``. Returns JSON: what the page shows, or {"error": ...}.
+
+    ``options`` is JSON: ``config`` (text of an uploaded config, or ""), ``name``, ``links`` (cad2ascope's init_text), ``spin``
+    (joints whose signal is a speed), ``leave_out`` (name patterns) and ``robot_mass`` (kg, or null).
+    """
+    global _name
+    from cad2ascope.build import build as build_folder
+    from cad2ascope.check import without_baseline
+
+    o, stage = json.loads(options), progress or (lambda _msg: None)
+    try:
+        shutil.rmtree(WORK, ignore_errors=True)
+        text = o.get("config") or starter_config(
+            zip_path, (o.get("name") or "").strip(), o.get("links") or {}, o.get("leave_out") or []
+        )
+        joints = _yaml(text).get("joints") or {}
+        text, _ = without_baseline(text)  # it names a file in the robot repo, which the page can't see
+        robot = WORK / "robot"
+        robot.mkdir(parents=True)
+        config = robot / "advantagescope.yaml"
+        config.write_text(text, encoding="utf-8", newline="\n")
+        ascope = build_folder(zip_path, config, WORK / "ascope", WORK, progress=stage, sweep_log=None).folder
+        manifest = json.loads((ascope / "manifest.json").read_text(encoding="utf-8"))
+        stage("Making the MuJoCo robot")
+        velocity = {joints[j]["signal"] for j in o.get("spin") or [] if j in joints}
+        result = convert(ascope, robot, o.get("robot_mass"), velocity=velocity, visual=True, portable=True)
+        shutil.copy(ascope / "report.md", robot / "report.md")
+        _name = re.sub(r"[^A-Za-z0-9_-]+", "_", ascope.name.removeprefix("Robot_")).strip("_") or "robot"
+        readme = README.format(
+            name=manifest["robot"]["name"], version=__version__, mass=result.mass_kg, pounds=result.mass_kg / 0.45359237
+        )
+        (robot / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
+        stage("Drawing a picture of it")
+        _picture(ascope, manifest)
+        return json.dumps(
+            {
+                "robot_name": manifest["robot"]["name"],
+                "mass_kg": result.mass_kg,
+                "signals": result.signals,
+                "notes": result.notes,
+                "picture": str(WORK / "picture.png"),
+                "folder": str(robot),
+            }
+        )
+    except BaseException as e:  # noqa: BLE001
+        return _error(e)
+
+
+def _picture(ascope: Path, manifest: dict) -> None:
+    from cad2ascope.render import load_glb, png_bytes, render
+
+    files = [manifest["base"]["file"], *(c["file"] for c in manifest["components"])]
+    picture = render([mesh for f in files for mesh in load_glb(ascope / f)], 800, 600)
+    (WORK / "picture.png").write_bytes(png_bytes(picture))
+
+
+def download() -> tuple[str, bytes]:
+    """The built robot as one zip, inside a folder of its own: (file name, bytes)."""
+    robot, buf = WORK / "robot", io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for path in sorted(p for p in robot.rglob("*") if p.is_file()):
+            info = zipfile.ZipInfo(f"{_name}/{path.relative_to(robot).as_posix()}", ZIP_TIME)
+            info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+            z.writestr(info, path.read_bytes())
+    return f"{_name}-mujoco.zip", buf.getvalue()

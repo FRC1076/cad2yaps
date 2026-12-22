@@ -7,7 +7,11 @@ Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https
 
 Status: **early.** The model loads and runs through YAPS's `NativePhysicsBridge`. `YapsWorld`, the class robot projects use, can't accept a custom robot yet, so you can't drive one from robot code.
 
-## Use it
+## In the browser
+
+**https://mrvanloo.github.io/cad2yaps/** does both steps. Drop in the zip that Onshape exports, choose which parts move together or spin, and download a zip with a robot that opens in MuJoCo's viewer. Everything runs in the browser, so the CAD is not uploaded. The page opens each robot in MuJoCo's own web build before offering it, and says if the robot leans.
+
+## On your computer
 
 You need [uv](https://docs.astral.sh/uv/) and a robot folder made by cad2ascope 0.5.0 or newer. Older versions leave out the mass.
 
@@ -19,11 +23,12 @@ uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 | --- | --- |
 | `--robot-mass KG` | The robot's real mass. Use it when parts have no material in Onshape, because those parts weigh almost nothing in the export. The missing mass goes into those parts. |
 | `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
+| `--portable` | Puts the meshes in a `meshes` folder and names them relative to `robot.xml`, so you can move or zip the result. YAPS can't load a robot made this way. |
 | `--visual` | Adds the colored CAD shapes, for looking at the robot in MuJoCo's viewer. YAPS doesn't need them. |
 
 It writes:
 
-- `robot.xml`: the robot on a flat floor. It names the mesh files by full path, so run cad2yaps again instead of moving the folder.
+- `robot.xml`: the robot on a flat floor. It names the mesh files by full path, so run cad2yaps again instead of moving the folder, or use `--portable`.
 - `signals.json`: for each signal, its `actuator_id`, units, range and starting value.
 - `base.stl` and `component_N.stl`: simplified collision shapes.
 
@@ -60,5 +65,19 @@ In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then 
 - **Motors.** The gains and motor inertia are placeholders. Every mechanism follows its command about equally fast, with no limit on force.
 - **Collision shapes.** Each group is one convex hull, so an intake can't hold a game piece. Mechanisms don't collide with each other or with the chassis.
 - **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving.
+
+## The web page
+
+The page is `web/`. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). To build and try it:
+
+```bash
+uv run --all-extras python scripts/build-web.py
+```
+
+```bash
+uv run python -m http.server 8765 -d _site
+```
+
+Then open http://localhost:8765. The first build compiles one library, which takes a few minutes. `.github/workflows/pages.yml` publishes the page when `main` changes. The page is public even though this repo is private, and it contains cad2yaps's Python code.
 
 Robot models contain team CAD. Never commit them here.

@@ -1,6 +1,6 @@
 [project]
 name = "cad2yaps"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Turn a cad2ascope robot folder into a MuJoCo robot for the YAPS simulator."
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -23,11 +23,19 @@ cad2yaps = "cad2yaps.cli:main"
 cad2yaps-drive = "cad2yaps.drive_window:main"
 
 [dependency-groups]
-dev = ["pytest>=8.3", "ruff>=0.8"]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    # what the web page runs; scripts/build-web.py builds the site from this tag
+    "cad2ascope @ git+https://github.com/FRC1076/cad2ascope@v0.6.0",
+]
 
 [build-system]
 requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/cad2yaps/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/cad2yaps"]
