@@ -50,6 +50,7 @@ let unread = false; // whether the export that is chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
 let busy = false;
+let settled = null; // what was typed for the last robot, so that another robot can start over
 
 const el = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -66,6 +67,16 @@ function showError(error) {
 function refresh() {
   $("build").disabled = busy || !exportFile || !looked;
   $("build-hint").textContent = unread ? "Choose another export zip first." : exportFile ? "Reading the export first." : "Choose an export zip first.";
+}
+
+const typed = () => ({ mass: $("mass").value, "leave-out": $("leave-out").value });
+
+// Clear what belongs to the last robot. What was typed since then is for this one, so it stays.
+function startOver() {
+  for (const [id, value] of Object.entries(settled || {})) {
+    if ($(id).value === value) $(id).value = $(id).defaultValue;
+  }
+  readout();
 }
 
 async function lookAtExport() {
@@ -85,7 +96,8 @@ async function lookAtExport() {
       if (mine === look) $("inspect-status").textContent = `${text}. The first time takes a little while.`;
     });
     if (mine !== look) return;
-    list.show(found);
+    if (list.show(found)) startOver();
+    settled = typed();
     looked = true;
     $("mechanisms").hidden = false;
     $("inspect-status").hidden = true;
@@ -118,12 +130,13 @@ async function build() {
   let timer = null;
   try {
     const chosen = options();
+    settled = typed();
     busy = true;
     $("inputs").inert = true;
     refresh();
     $("stage").textContent = "Starting";
     $("elapsed").textContent = "A full robot can take a minute.";
-    $("build").hidden = true;
+    $("build").hidden = $("back").hidden = true;
     $("progress").hidden = false;
     $("progress").scrollIntoView({ behavior: "smooth", block: "nearest" });
     const start = Date.now();
@@ -133,6 +146,7 @@ async function build() {
     showResult(done);
   } catch (e) {
     $("build").hidden = false;
+    $("back").hidden = !urls.length; // the last result is still there
     showError(e);
   } finally {
     clearInterval(timer);
@@ -191,7 +205,15 @@ function show(what) {
   $("inputs").hidden = $("cover").hidden = $("build").hidden = done;
   window.scrollTo(0, 0);
 }
-$("again").onclick = () => show("inputs");
+$("again").onclick = () => {
+  show("inputs");
+  $("back").hidden = false;
+  $("back").focus({ preventScroll: true });
+};
+$("back").onclick = () => {
+  show("result");
+  $("result-title").focus({ preventScroll: true });
+};
 
 function readout() {
   const mass = $("mass").value.trim();

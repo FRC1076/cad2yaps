@@ -87,6 +87,7 @@ input[type="file"] { max-width: 100%; }
 .words { flex: 1.4 1 300px; min-width: 0; display: grid; gap: 16px; align-content: start; }
 .words.wide { flex-grow: 3; flex-basis: 520px; }
 .words > p { max-width: 760px; }
+#back { justify-self: start; }
 .panel { flex: 1 1 280px; min-width: 0; min-height: 220px; padding: 22px; background: var(--spot); color: var(--dark-ink); display: grid; gap: 14px; align-content: center; }
 .step ol.steps { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .steps li { position: relative; min-height: 40px; padding: 6px 0 0 50px; counter-increment: step; }

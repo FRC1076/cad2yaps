@@ -107,14 +107,22 @@ def inspect(zip_path: str, config_text: str = "") -> str:
     """The robot's mechanisms, for the page's list (web/mechanisms.js).
 
     {"mates": [{joint, label, units, with, spins, and what _from_cad says}], "suggestions": [...], "still": [...]}.
+    "robot" is the assembly's name and "joints" every j_ mate, so the page can tell another robot from a new export.
     With a config, there is one mate per signal and nothing to link, because the config already says so.
     """
     from cad2ascope.export import load_export
     from cad2ascope.inspect_cmd import mechanisms
 
     try:
-        if config_text:
-            data = _yaml(config_text)
+        data = _yaml(config_text) if config_text else None
+        with load_export(Path(zip_path)) as export:
+            found = mechanisms(export.robot)
+            if "still" not in found:
+                details, found["still"] = _from_cad(export.robot)
+                found["mates"] = [m | details[m["joint"]] for m in found["mates"]]
+            found["robot"] = export.robot.name
+        found["joints"] = [m["joint"] for m in found["mates"]]
+        if data:
             mates, seen = [], set()
             for joint, entry in (data.get("joints") or {}).items():
                 signal = entry["signal"]
@@ -123,12 +131,7 @@ def inspect(zip_path: str, config_text: str = "") -> str:
                 seen.add(signal)
                 units = data["signals"][signal]["units"]
                 mates.append({"joint": joint, "label": signal, "units": units, "with": "", "spins": _spins(signal)})
-            return json.dumps({"mates": mates, "suggestions": [], "still": [], "from_config": True})
-        with load_export(Path(zip_path)) as export:
-            found = mechanisms(export.robot)
-            if "still" not in found:
-                details, found["still"] = _from_cad(export.robot)
-                found["mates"] = [m | details[m["joint"]] for m in found["mates"]]
+            return json.dumps(found | {"mates": mates, "suggestions": [], "still": [], "from_config": True})
         for m in found["mates"]:
             m["label"] = m["joint"].removeprefix("j_")
             m["spins"] = m["units"] == "rad" and _spins(m["joint"])

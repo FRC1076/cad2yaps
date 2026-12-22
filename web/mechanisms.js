@@ -8,7 +8,9 @@
 // every mate in it.
 //
 // const list = cad2Mechanisms(element, { spins: true });
-// list.show(found)   found = { mates, suggestions, still }. Each mate is { joint, units: "m" | "rad", with, limits,
+// list.show(found)   Returns true if this is another robot than before; then the choices start over.
+//                    found = { robot, mates, suggestions, still }. robot is the assembly's name. With a config, which
+//                    does not list every mate, joints names all the mates that can move. Each mate is { joint, units: "m" | "rad", with, limits,
 //                    endless, rides_on, ratio, parts }, and may have label and spins. Everything after "with" is optional.
 // list.links()       { joint: { with, reverse } }, as cad2ascope's init_text takes it
 // list.spinning()    the joints that spin at a speed, without the ones that follow another
@@ -56,10 +58,11 @@
     let sets = []; // copies of one mechanism: { name, joints, answered }
     let still = [];
     let linkable = true;
+    let robot = null; // the robot shown last: { name, joints }
     const reversed = new Set();
     const spinning = new Set();
     const open = new Set();
-    const kept = {}; // the choices made without a config (true) and with one (false), so neither changes the other
+    let kept = {}; // the choices made without a config (true) and with one (false), so neither changes the other
 
     const mate = (joint) => mates.find((m) => m.joint === joint);
     const leaderOf = (m) => m.with || m.joint;
@@ -71,6 +74,12 @@
       mate(joint).with = other;
       // The mates that moved with this one now move with the mate it joined, so nothing follows a follower.
       if (other) mates.forEach((m) => { if (m.with === joint) m.with = other; });
+    }
+
+    // Many teams give every assembly the same name, so the mates must be mostly the same too.
+    function sameRobot(a, b) {
+      const shared = a.joints.filter((j) => b.joints.includes(j)).length;
+      return a.name === b.name && shared * 2 >= Math.max(a.joints.length, b.joints.length);
     }
 
     // One row per mechanism, in the order of the robot's tree.
@@ -215,9 +224,13 @@
     }
 
     return {
-      // A new export of the same robot keeps the choices made for mates that are still there.
+      // A new export of the same robot keeps the choices made for mates that are still there. Another robot starts over.
       show(found) {
         kept[linkable] = { mates, sets, reversed: [...reversed], spinning: new Set(spinning) };
+        const now = { name: found.robot, joints: found.joints || found.mates.map((m) => m.joint) };
+        const another = !!robot && !sameRobot(robot, now);
+        robot = now;
+        if (another) kept = {};
         linkable = !found.from_config;
         const was = kept[linkable] || { mates: [], sets: [], reversed: [], spinning: new Set() };
         const before = new Map(was.mates.map((m) => [m.joint, m]));
@@ -247,6 +260,7 @@
         const flagged = rows().filter((r) => r.asks || r.problems.length);
         if (flagged.length <= 3) flagged.forEach((r) => open.add(r.key));
         draw();
+        return another;
       },
       links: () => (linkable ? Object.fromEntries(mates.map((m) => [m.joint, { with: m.with, reverse: reversed.has(m.joint) }])) : {}),
       spinning: () => mates.filter((m) => !m.with && spinning.has(m.joint)).map((m) => m.joint),

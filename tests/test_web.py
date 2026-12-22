@@ -134,6 +134,9 @@ def test_an_uploaded_config_is_used():
     assert "direction: -1" in config
     found = json.loads(web.inspect(str(EXPORT), config))
     assert found["from_config"]
+    # Every mate, not only the config's, so the page can tell another robot from a new export of this one.
+    plain = json.loads(web.inspect(str(EXPORT)))
+    assert (found["robot"], found["joints"]) == (plain["robot"], [m["joint"] for m in plain["mates"]])
     assert [m["label"] for m in found["mates"]] == [s["signal"] for s in first["signals"]]
     job = build(config=config)
     assert job["signals"] == first["signals"]
