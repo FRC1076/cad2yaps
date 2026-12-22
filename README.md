@@ -35,12 +35,30 @@ uv run python -m mujoco.viewer --mjcf=out/robot.xml
 
 The sliders under **Control** move the mechanisms. Press **3** to show or hide the collision shapes, and **2** for the CAD shapes.
 
+## Drive it
+
+`cad2yaps-drive` drives the robot around in MuJoCo's viewer with a gamepad or the keyboard, before YAPS or robot code can:
+
+```bash
+uv run --extra drive cad2yaps-drive out
+```
+
+It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. A gamepad works with either window in front. For the keyboard, click the control window first.
+
+- **Driving** follows the camera: pushing the stick drives away from you, even after you orbit the view.
+- **Turning** is on the right stick, or hold X or Y. On the keyboard it is Q and E, or the Left and Right arrows. The control window shows the heading and turning speed.
+- **Mechanisms** move one at a time. All the `--velocity` signals are one pick, and they spin only while you hold a trigger.
+- **Physics** is real for weight and mechanisms, so a top-heavy robot can tip over. The drivetrain is an ideal swerve that speeds up at 6 m/s² to 4 m/s; it does not model your motors or tires.
+- **If the robot leans,** something in the CAD sticks out below the wheels, such as a cube at the origin. Leave it out with `mesh.exclude_names` in the cad2ascope config.
+
+## Use it in YAPS
+
 In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then send **signal values**, the same numbers your robot code uses, with `queueActuatorCommand(actuator_id, ...)`. Ratios, directions and zero offsets are already built in. Send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own. Body 0 is the robot, and the components follow in `manifest.json` order.
 
 ## What is not real yet
 
 - **Motors.** The gains and motor inertia are placeholders. Every mechanism follows its command about equally fast, with no limit on force.
 - **Collision shapes.** Each group is one convex hull, so an intake can't hold a game piece. Mechanisms don't collide with each other or with the chassis.
-- **Wheels.** The chassis slides on its hull. YAPS handles driving.
+- **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving.
 
 Robot models contain team CAD. Never commit them here.

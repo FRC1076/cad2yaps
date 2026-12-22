@@ -14,8 +14,13 @@ dependencies = [
     "trimesh>=4.5",
 ]
 
+[project.optional-dependencies]
+# cad2yaps-drive's control window
+drive = ["pygame-ce>=2.5"]
+
 [project.scripts]
 cad2yaps = "cad2yaps.cli:main"
+cad2yaps-drive = "cad2yaps.drive_window:main"
 
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.8"]
@@ -29,6 +34,7 @@ packages = ["src/cad2yaps"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["tests"]
 
 [tool.ruff]
 line-length = 120
