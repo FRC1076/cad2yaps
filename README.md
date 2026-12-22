@@ -9,7 +9,7 @@ Status: **early.** The model loads and runs through YAPS's `NativePhysicsBridge`
 
 ## In the browser
 
-**https://frc1076.github.io/cad2yaps/** does both steps. Drop in the zip that Onshape exports, choose which parts move together or spin, and download a zip with a robot that opens in MuJoCo's viewer. Everything runs in the browser, so the CAD is not uploaded. The page opens each robot in MuJoCo's own web build before offering it, and says if the robot leans.
+**https://frc1076.github.io/cad2yaps/** does both steps. Drop in the zip that Onshape exports, choose which parts move together or spin, and download a zip with a robot that opens in MuJoCo's viewer. The page lists the robot's mechanisms, however many there are, with what the CAD says about each one. Everything runs in the browser, so the CAD is not uploaded. The page opens each robot in MuJoCo's own web build before offering it, and says if the robot leans.
 
 ## On your computer
 
@@ -68,7 +68,7 @@ In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then 
 
 ## The web page
 
-The page is `web/`. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). To build and try it:
+The page is `web/`. `theme.css`, `mechanisms.js` and `fonts/` are the same files as in cad2ascope's `app_static/`: change both copies together. `cover.svg` is a placeholder drawing for a student to replace. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). To build and try it:
 
 ```bash
 uv run --all-extras python scripts/build-web.py
