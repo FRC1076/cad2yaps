@@ -1,0 +1,273 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The Pioneer Robotics Developers
+"""The MuJoCo model against the manifest it came from, with kinematics worked out here on their own."""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import pytest
+import trimesh
+from scipy.spatial.transform import Rotation
+
+from cad2yaps.cli import main
+from cad2yaps.convert import ConvertError, convert
+
+COUPLED = Path(__file__).parent / "data" / "Robot_coupled"
+
+
+def edited(tmp_path, edit) -> Path:
+    folder = tmp_path / "robot"
+    shutil.copytree(COUPLED, folder)
+    m = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    edit(m)
+    (folder / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    return folder
+
+
+def awkward(m):
+    """Everything that is easy to get wrong at once: different zero offsets on one signal, and reversed joints."""
+    stage, carriage, wrist = m["components"]
+    stage["zero_offset"], carriage["zero_offset"] = 0.1, 0.04
+    carriage["ratio"], wrist["ratio"], wrist["direction"] = 0.25, 0.5, -1
+    tilt = np.eye(4)
+    tilt[:3, :3] = Rotation.from_euler("xyz", [0.3, -0.4, 0.5]).as_matrix()
+    wrist["T0"] = (np.array(wrist["T0"]) @ tilt).tolist()
+    turn = Rotation.from_euler("xyz", [0.7, 0.2, -0.9]).as_matrix()
+    for c in m["components"]:  # no axis lines up with the robot's
+        c["mass"]["inertia"] = (turn @ np.diag([0.02, 0.05, 0.06]) @ turn.T).tolist()
+
+
+def expected_poses(manifest: dict, signals: dict[str, float]) -> list[np.ndarray]:
+    """Each component in robot frame, straight from the meaning of the manifest's fields."""
+    poses = []
+    for c in manifest["components"]:
+        q = c["direction"] * c["ratio"] * (signals[c["signal"]] - c["zero_offset"])
+        move = np.eye(4)
+        if c["type"] == "prismatic":
+            move[:3, 3] = np.array(c["axis"]) * q
+        else:
+            move[:3, :3] = Rotation.from_rotvec(np.array(c["axis"]) * q).as_matrix()
+        T0, p = np.array(c["T0"]), c["parent_component"]
+        rides = np.eye(4) if p is None else poses[p] @ np.linalg.inv(manifest["components"][p]["T0"])
+        poses.append(rides @ T0 @ move)
+    return poses
+
+
+def body_poses(model, data, manifest) -> list[np.ndarray]:
+    def pose(name):
+        t = np.eye(4)
+        t[:3, :3], t[:3, 3] = data.body(name).xmat.reshape(3, 3), data.body(name).xpos
+        return t
+
+    robot = np.linalg.inv(pose("robot"))
+    return [robot @ pose(c["joint"]) for c in manifest["components"]]
+
+
+def load(result):
+    model = mujoco.MjModel.from_xml_string(result.xml)
+    return model, mujoco.MjData(model)
+
+
+@pytest.mark.parametrize("edit", [lambda m: None, awkward])
+def test_joints_put_every_component_where_the_signal_says(tmp_path, edit):
+    folder = edited(tmp_path, edit)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    model, data = load(convert(folder, tmp_path / "out"))
+    signals = {"elevator": 0.6, "wrist": -0.7}
+    for c in manifest["components"]:
+        data.qpos[model.joint(c["joint"]).qposadr[0]] = c["direction"] * c["ratio"] * signals[c["signal"]]
+    mujoco.mj_forward(model, data)
+    for got, want in zip(body_poses(model, data, manifest), expected_poses(manifest, signals), strict=True):
+        np.testing.assert_allclose(got, want, atol=1e-6)
+    for name, value in signals.items():  # an actuator's length is its signal
+        assert data.actuator(name).length[0] == pytest.approx(value)
+    np.testing.assert_allclose(data.efc_pos[: model.neq], 0, atol=1e-6)  # the coupling agrees
+
+
+@pytest.mark.parametrize("edit", [lambda m: None, awkward])
+def test_commands_in_signal_units_are_reached(tmp_path, edit):
+    folder = edited(tmp_path, edit)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    model, data = load(convert(folder, tmp_path / "out"))
+    signals = {"elevator": 0.6, "wrist": 0.5}
+    for name, value in signals.items():
+        data.ctrl[model.actuator(name).id] = value
+    while data.time < 3:
+        mujoco.mj_step(model, data)
+    for got, want in zip(body_poses(model, data, manifest), expected_poses(manifest, signals), strict=True):
+        np.testing.assert_allclose(got, want, atol=0.02)  # gravity pulls a little off target
+    assert np.abs(data.qvel).max() < 0.01
+
+
+def test_export_pose_is_the_start(tmp_path):
+    manifest = json.loads((COUPLED / "manifest.json").read_text(encoding="utf-8"))
+    result = convert(COUPLED, tmp_path)
+    model, data = load(result)
+    mujoco.mj_forward(model, data)
+    for got, c in zip(body_poses(model, data, manifest), manifest["components"], strict=True):
+        np.testing.assert_allclose(got, c["T0"], atol=1e-6)
+    for s in result.signals:
+        assert data.actuator(s["signal"]).length[0] == pytest.approx(s["start"])
+
+
+@pytest.mark.parametrize("edit", [lambda m: None, awkward])
+def test_mass_center_and_inertia_come_from_the_manifest(tmp_path, edit):
+    folder = edited(tmp_path, edit)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    model, data = load(convert(folder, tmp_path / "out"))
+    mujoco.mj_forward(model, data)
+    robot = data.body("robot").xpos
+    for name, entry in [("robot", manifest["base"]), *((c["joint"], c) for c in manifest["components"])]:
+        body, want = data.body(name), entry["mass"]
+        assert model.body(name).mass[0] == pytest.approx(want["mass_kg"])
+        np.testing.assert_allclose(body.xipos - robot, want["center_of_mass"], atol=1e-6)
+        axes = body.ximat.reshape(3, 3)
+        np.testing.assert_allclose(axes @ np.diag(model.body(name).inertia) @ axes.T, want["inertia"], atol=1e-6)
+
+
+def test_missing_mass_goes_to_parts_without_material(tmp_path):
+    before = convert(COUPLED, tmp_path / "a")
+    after = convert(COUPLED, tmp_path / "b", robot_mass=50)
+    assert "too light" in before.notes[0]
+    assert after.mass_kg == pytest.approx(50)
+    a, b = load(before)[0], load(after)[0]
+    assert b.body("robot").mass == pytest.approx(a.body("robot").mass)  # every part here has a material
+    assert b.body("j_wrist").mass[0] - a.body("j_wrist").mass[0] == pytest.approx(50 - before.mass_kg)
+
+
+def test_a_lighter_robot_is_scaled_alike(tmp_path):
+    model = load(convert(COUPLED, tmp_path, robot_mass=10))[0]
+    manifest = json.loads((COUPLED / "manifest.json").read_text(encoding="utf-8"))
+    share = manifest["base"]["mass"]["mass_kg"] / manifest["mass"]["total_kg"]
+    assert model.body("robot").mass[0] == pytest.approx(10 * share)
+
+
+def test_velocity_signal_spins(tmp_path):
+    def roller(m):
+        m["components"][2] |= {"type": "continuous", "limits": None}
+
+    result = convert(edited(tmp_path, roller), tmp_path / "out", velocity=["wrist"])
+    model, data = load(result)
+    data.ctrl[model.actuator("elevator").id] = 1.2  # lift the 30 cm bar clear of the floor
+    while data.time < 1:
+        mujoco.mj_step(model, data)
+    data.ctrl[model.actuator("wrist").id] = 20
+    while data.time < 3:
+        mujoco.mj_step(model, data)
+    assert data.actuator("wrist").velocity[0] == pytest.approx(20, abs=1)
+    assert result.signals[1]["units"] == "rad/s"
+
+
+def test_signal_ids_match_the_model(tmp_path):
+    result = convert(COUPLED, tmp_path)
+    model, _ = load(result)
+    assert json.loads((tmp_path / "signals.json").read_text(encoding="utf-8")) == result.signals
+    for s in result.signals:
+        assert model.actuator(s["signal"]).id == s["actuator_id"]
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (lambda m: m["base"].pop("mass"), "newer than 0.4.1"),
+        (lambda m: m["components"][2].update(limits=[1, 1]), "no room to move"),
+        (lambda m: m["components"][2].update(ratio=0), "ratio of 0"),
+        (lambda m: m["components"][1].update(limits=[0.8, 0.9]), "do not overlap"),
+    ],
+)
+def test_problems_are_explained(tmp_path, capsys, edit, message):
+    assert main([str(edited(tmp_path, edit)), "-o", str(tmp_path / "out")]) == 1
+    assert message in capsys.readouterr().err
+
+
+def test_unknown_velocity_signal_lists_the_real_ones(tmp_path):
+    with pytest.raises(ConvertError, match="elevator, wrist"):
+        convert(COUPLED, tmp_path, velocity=["rollers"])
+
+
+def test_limits_and_ranges_leave_the_cad_limits_alone(tmp_path):
+    folder = edited(tmp_path, awkward)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    result = convert(folder, tmp_path / "out")
+    model, _ = load(result)
+    for c in manifest["components"]:
+        joint = model.joint(c["joint"])
+        np.testing.assert_allclose(joint.range - joint.qpos0, c["limits"], atol=1e-6)
+    # elevator: stage 1 reaches 0.7 at 0.1 + 0.7 / 0.5 = 1.5, before the carriage does; wrist: 0.1745 -+ 1.5 / 0.5
+    np.testing.assert_allclose(model.actuator("elevator").ctrlrange, [0.1, 1.5], atol=1e-6)
+    np.testing.assert_allclose(model.actuator("wrist").ctrlrange, [0.174533 - 3, 0.174533 + 3], atol=1e-6)
+
+
+def test_gains_follow_the_inertia_each_signal_moves(tmp_path):
+    folder = edited(tmp_path, awkward)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    model, _ = load(convert(folder, tmp_path / "out"))
+    stage, carriage, wrist = (c["mass"]["mass_kg"] for c in manifest["components"])
+    # At a signal speed of 1, stage 1 rises at 0.5 m/s and the carriage and wrist at 0.5 + 0.25. 0.1 kg is the motor.
+    moving = 0.5**2 * (stage + 0.1) + 0.75**2 * (carriage + wrist) + 0.25**2 * 0.1
+    actuator = model.actuator("elevator")
+    assert actuator.gainprm[0] == pytest.approx(moving * 40**2, rel=1e-6)
+    assert -actuator.biasprm[2] == pytest.approx(2 * moving * 40, rel=1e-6)
+
+
+def test_collision_shapes_sit_where_the_cad_is(tmp_path):
+    folder = edited(tmp_path, awkward)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    model, data = load(convert(folder, tmp_path / "out"))
+    mujoco.mj_forward(model, data)
+    lowest = np.inf
+    for geom, entry in zip(
+        ["base", "component_0", "component_1", "component_2"], [manifest["base"], *manifest["components"]], strict=True
+    ):
+        g = data.geom(geom)
+        mesh = model.mesh(model.geom(geom).dataid[0])
+        points = model.mesh_vert[mesh.vertadr[0] : mesh.vertadr[0] + mesh.vertnum[0]] @ g.xmat.reshape(3, 3).T + g.xpos
+        lowest = min(lowest, points[:, 2].min())
+        want = trimesh.load(folder / entry["file"], force="mesh").bounds
+        np.testing.assert_allclose([points.min(0), points.max(0)] - data.body("robot").xpos, want, atol=1e-5)
+    assert lowest == pytest.approx(0.001, abs=1e-5)
+
+
+def test_no_mechanism_can_hit_its_own_chassis(tmp_path):
+    model, _ = load(convert(COUPLED, tmp_path))
+    excluded = {(int(s) >> 16, int(s) & 0xFFFF) for s in model.exclude_signature}
+    robot = model.body("robot").id
+    assert excluded == {(robot, model.body(n).id) for n in ("j_elevator_stage1", "j_elevator_carriage", "j_wrist")}
+
+
+def without_mass(*names):
+    def edit(m):
+        for entry in [m["base"], *m["components"]]:
+            if entry.get("joint", "base") in names:
+                entry["mass"] |= {"mass_kg": 0.0, "center_of_mass": None, "inertia": None, "parts_without_mass": 1}
+                m["mass"]["parts_without_mass"] += 1
+
+    return edit
+
+
+def test_parts_without_mass_are_noted_or_refused(tmp_path):
+    result = convert(edited(tmp_path / "a", without_mass("j_wrist")), tmp_path / "a" / "out")
+    assert any("no mass for: 1" in n for n in result.notes)
+    with pytest.raises(ConvertError, match="no mass for j_wrist"):
+        convert(tmp_path / "a" / "robot", tmp_path / "a" / "out", robot_mass=50)
+    with pytest.raises(ConvertError, match="no mass for the chassis"):
+        convert(edited(tmp_path / "b", without_mass("base")), tmp_path / "b" / "out")
+
+
+def test_inertia_that_rounding_made_impossible_still_loads(tmp_path):
+    def edit(m):
+        m["components"][2]["mass"]["inertia"] = [[-2e-10, 0, 0], [0, 6e-7, 0], [0, 0, 6e-7]]
+
+    convert(edited(tmp_path, edit), tmp_path / "out")
+
+
+def test_missing_mesh_is_explained(tmp_path):
+    folder = edited(tmp_path, lambda m: None)
+    (folder / "model_2.glb").unlink()
+    with pytest.raises(ConvertError, match="model_2.glb is missing"):
+        convert(folder, tmp_path / "out")

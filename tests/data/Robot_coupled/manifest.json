@@ -1,0 +1,358 @@
+{
+  "tool": "cad2ascope",
+  "tool_version": "0.4.1",
+  "source": {
+    "input": "coupled.zip",
+    "sha256": "c060c5a516d1b7b2dc51f87548d69ddfcf2d76e4ad7479a9b4b165b70d45f4bb",
+    "onshape_url": null,
+    "configuration": null,
+    "version": "latest",
+    "onshape": null
+  },
+  "robot": {
+    "name": "coupled",
+    "folder": "Robot_coupled",
+    "origin_frame": "ascope_origin",
+    "ftc": false
+  },
+  "origin_flipped": false,
+  "signals": [
+    "elevator",
+    "wrist"
+  ],
+  "wpilib": 2026,
+  "base": {
+    "file": "model.glb",
+    "links": [
+      "drivetrain",
+      "ascope_origin"
+    ],
+    "source_triangles": 12,
+    "triangles": 12,
+    "bytes": 1896,
+    "mass": {
+      "mass_kg": 14.7,
+      "center_of_mass": [
+        0.02,
+        0.05,
+        0.15
+      ],
+      "inertia": [
+        [
+          0.6125,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.6125,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.2005
+        ]
+      ],
+      "parts": 1,
+      "parts_without_mass": 0,
+      "parts_without_material": 0,
+      "volume_without_material_m3": 0.0
+    }
+  },
+  "components": [
+    {
+      "index": 0,
+      "file": "model_0.glb",
+      "joint": "j_elevator_stage1",
+      "type": "prismatic",
+      "signal": "elevator",
+      "ratio": 0.5,
+      "direction": 1,
+      "zero_offset": 0.0,
+      "parent_component": null,
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        0.0,
+        0.7
+      ],
+      "T0": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.147
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.2
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "links": [
+        "stage1"
+      ],
+      "source_triangles": 12,
+      "triangles": 12,
+      "bytes": 1900,
+      "mass": {
+        "mass_kg": 5.4,
+        "center_of_mass": [
+          0.147,
+          0.0,
+          0.65
+        ],
+        "inertia": [
+          [
+            0.365625,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.4365,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.073125
+          ]
+        ],
+        "parts": 1,
+        "parts_without_mass": 0,
+        "parts_without_material": 0,
+        "volume_without_material_m3": 0.0
+      }
+    },
+    {
+      "index": 1,
+      "file": "model_1.glb",
+      "joint": "j_elevator_carriage",
+      "type": "prismatic",
+      "signal": "elevator",
+      "ratio": 0.5,
+      "direction": 1,
+      "zero_offset": 0.0,
+      "parent_component": 0,
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "limits": [
+        0.0,
+        0.7
+      ],
+      "T0": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.147
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          -0.06
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.3
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "links": [
+        "carriage"
+      ],
+      "source_triangles": 12,
+      "triangles": 12,
+      "bytes": 1876,
+      "mass": {
+        "mass_kg": 1.35,
+        "center_of_mass": [
+          0.147,
+          -0.06,
+          0.3
+        ],
+        "inertia": [
+          [
+            0.00365625,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            0.01265625,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.01125
+          ]
+        ],
+        "parts": 1,
+        "parts_without_mass": 0,
+        "parts_without_material": 0,
+        "volume_without_material_m3": 0.0
+      }
+    },
+    {
+      "index": 2,
+      "file": "model_2.glb",
+      "joint": "j_wrist",
+      "type": "revolute",
+      "signal": "wrist",
+      "ratio": 1.0,
+      "direction": 1,
+      "zero_offset": 0.17453292519943295,
+      "parent_component": 1,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "limits": [
+        -1.5,
+        1.5
+      ],
+      "T0": [
+        [
+          0.0,
+          1.0,
+          0.0,
+          0.147
+        ],
+        [
+          -1.0,
+          0.0,
+          0.0,
+          -0.11
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          0.35
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      ],
+      "links": [
+        "wrist"
+      ],
+      "source_triangles": 12,
+      "triangles": 12,
+      "bytes": 1872,
+      "mass": {
+        "mass_kg": 0.0015,
+        "center_of_mass": [
+          0.147,
+          -0.26,
+          0.35
+        ],
+        "inertia": [
+          [
+            1.15625e-05,
+            0.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.5625e-06,
+            0.0
+          ],
+          [
+            0.0,
+            0.0,
+            1.25e-05
+          ]
+        ],
+        "parts": 1,
+        "parts_without_mass": 0,
+        "parts_without_material": 1,
+        "volume_without_material_m3": 0.0015
+      }
+    }
+  ],
+  "frozen_joints": [],
+  "cameras": [],
+  "frames": [],
+  "triangles_total": 48,
+  "mesh": {
+    "triangle_budget": 300000,
+    "source_triangles": 48,
+    "after_filters": 48,
+    "after_cleanup": 48,
+    "output_triangles": 48,
+    "per_part_cap": null,
+    "capped_parts": 0,
+    "excluded_by_pattern": {},
+    "excluded_triangles": 0,
+    "too_small_parts": 0,
+    "too_small_triangles": 0,
+    "keep_detail_parts": 0,
+    "clustered_mesh_files": [],
+    "largest_kept_parts": [
+      {
+        "name": "drivetrain",
+        "triangles": 12
+      },
+      {
+        "name": "stage1",
+        "triangles": 12
+      },
+      {
+        "name": "carriage",
+        "triangles": 12
+      },
+      {
+        "name": "wrist",
+        "triangles": 12
+      }
+    ]
+  },
+  "mass": {
+    "total_kg": 21.4515,
+    "parts": 4,
+    "parts_without_mass": 0,
+    "parts_without_material": 1,
+    "largest_without_material": [
+      {
+        "part": "wrist",
+        "volume_m3": 0.0015
+      }
+    ]
+  },
+  "warnings": []
+}

@@ -1,0 +1,43 @@
+# cad2yaps
+
+Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https://github.com/HolyArtist31656/YAPS), an FRC robot simulator, with its mechanisms moving and its real mass.
+
+1. **[cad2ascope](https://github.com/FRC1076/cad2ascope)** reads the Onshape export. It finds the moving mechanisms, puts the robot in the WPILib frame, and adds up mass and inertia.
+2. **cad2yaps** (this repo) reads the folder cad2ascope made and writes a MuJoCo model.
+
+Status: **early.** The model loads and runs through YAPS's `NativePhysicsBridge`. `YapsWorld`, the class robot projects use, can't accept a custom robot yet, so you can't drive one from robot code.
+
+## Use it
+
+You need [uv](https://docs.astral.sh/uv/) and a robot folder from a cad2ascope that writes mass. Version 0.4.1 does not.
+
+```bash
+uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
+```
+
+| Option | What it does |
+| --- | --- |
+| `--robot-mass KG` | The robot's real mass. Use it when parts have no material in Onshape, because those parts weigh almost nothing in the export. The missing mass goes into those parts. |
+| `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
+
+It writes:
+
+- `robot.xml`: the robot on a flat floor. It names the mesh files by full path, so run cad2yaps again instead of moving the folder.
+- `signals.json`: for each signal, its `actuator_id`, units, range and starting value.
+- `base.stl` and `component_N.stl`: simplified collision shapes.
+
+Look at the robot in MuJoCo's viewer:
+
+```bash
+uv run python -m mujoco.viewer --mjcf=out/robot.xml
+```
+
+In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then send **signal values**, the same numbers your robot code uses, with `queueActuatorCommand(actuator_id, ...)`. Ratios, directions and zero offsets are already built in. Send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own. Body 0 is the robot, and the components follow in `manifest.json` order.
+
+## What is not real yet
+
+- **Motors.** The gains and motor inertia are placeholders. Every mechanism follows its command about equally fast, with no limit on force.
+- **Collision shapes.** Each group is one convex hull, so an intake can't hold a game piece. Mechanisms don't collide with each other or with the chassis.
+- **Wheels.** The chassis slides on its hull. YAPS handles driving.
+
+Robot models contain team CAD. Never commit them here.

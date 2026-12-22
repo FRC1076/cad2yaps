@@ -1,0 +1,341 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, The Pioneer Robotics Developers
+"""cad2ascope robot folder -> MuJoCo model (MJCF) for YAPS.
+
+Reads only cad2ascope's published output: manifest.json and the .glb files it names. The model has one body per
+cad2ascope component, nested the same way, inside a free-floating body named ``robot``.
+
+**Signals.** Robot code thinks in signals (elevator height, arm angle), and cad2ascope defines how a signal moves a
+joint: ``q = direction * ratio * (signal - zero_offset)``. Here every joint coordinate is shifted by
+``gain * zero_offset`` (MuJoCo's ``ref``) and every actuator gets ``gear = 1 / gain``, so an actuator's length IS the
+signal. YAPS writes a command straight to ``ctrl[actuator_id]``, so robot code can send signal values unchanged.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import xml.etree.ElementTree as ET
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import mujoco
+import numpy as np
+import trimesh
+
+# How fast a mechanism answers a position command, in rad/s. The gains follow from it and the mechanism's inertia, so
+# a heavy arm and a light hood respond alike. A placeholder for the real motor and controller, like the armatures.
+RESPONSE = 40.0
+ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
+FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
+
+
+class ConvertError(Exception):
+    """A problem the person running the tool can fix. The message says how."""
+
+
+@dataclass
+class Result:
+    xml: str
+    signals: list[dict]  # one per actuator, in actuator_id order
+    mass_kg: float
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Group:
+    """The base (no joint) or one component, with its mass in its own joint frame."""
+
+    name: str
+    file: str
+    T0: np.ndarray
+    mass: float
+    center: np.ndarray
+    inertia: np.ndarray
+    volume_without_material: float
+    component: dict | None = None
+
+
+def _text(values: Iterable[float]) -> str:
+    return " ".join(f"{float(v) + 0.0:.9g}" for v in values)
+
+
+def _quat(r: np.ndarray) -> np.ndarray:
+    q = np.zeros(4)
+    mujoco.mju_mat2Quat(q, np.asarray(r, dtype=float).flatten())
+    return q
+
+
+def _gain(c: dict) -> float:
+    return float(c["direction"]) * float(c["ratio"])
+
+
+def _offset(c: dict) -> float:
+    """What to add to the CAD's joint position (0 as exported) so that dividing by the gain gives the signal."""
+    return _gain(c) * float(c.get("zero_offset") or 0.0)
+
+
+def _group(entry: dict, name: str, T0: np.ndarray) -> _Group:
+    mass = entry.get("mass")
+    if mass is None:
+        raise ConvertError(
+            "manifest.json has no mass in it. Build the robot folder again with a cad2ascope that writes mass "
+            "(newer than 0.4.1)."
+        )
+    center, inertia = np.zeros(3), np.zeros((3, 3))
+    if mass["center_of_mass"] is not None:
+        r = T0[:3, :3]  # the manifest gives robot frame; a MuJoCo body wants its own frame
+        center = r.T @ (np.array(mass["center_of_mass"]) - T0[:3, 3])
+        inertia = r.T @ np.array(mass["inertia"]) @ r
+        # The manifest's numbers are rounded, which can push a thin shaft's smallest inertia to 0 or below.
+        size, axes = np.linalg.eigh(inertia)
+        inertia = axes @ np.diag(np.maximum(size, 1e-9)) @ axes.T
+    return _Group(name, entry["file"], T0, mass["mass_kg"], center, inertia, mass["volume_without_material_m3"])
+
+
+def _set_robot_mass(groups: list[_Group], target: float) -> str:
+    """Bring the robot to its real weight. Returns a note that says how.
+
+    The missing mass is mostly in the parts with no material, so each group gets a share of it by their volume. If
+    there are none, every group is scaled alike. A group's center of mass stays put: the manifest does not say where
+    in the group those parts are.
+    """
+    total = sum(g.mass for g in groups)
+    volume = sum(g.volume_without_material for g in groups)
+    share_by_volume = target > total and volume > 0
+    for g in groups:
+        if g.mass <= 0:
+            continue
+        extra = g.volume_without_material / volume * (target - total) if share_by_volume else 0.0
+        factor = (g.mass + extra) / g.mass if share_by_volume else target / total
+        g.mass *= factor
+        g.inertia = g.inertia * factor
+    how = "in the parts with no material" if share_by_volume else "by scaling every part alike"
+    return f"Changed the robot's mass from {total:.1f} kg in the CAD to {target:.1f} kg, {how}."
+
+
+def _check_manifest(components: list[dict], velocity: set[str]) -> None:
+    signals = {c["signal"] for c in components}
+    unknown = sorted(velocity - signals)
+    if unknown:
+        raise ConvertError(f"No signal named {', '.join(unknown)}. This robot has: {', '.join(sorted(signals))}.")
+    for c in components:
+        if _gain(c) == 0:
+            raise ConvertError(f"{c['joint']} has a ratio of 0, so its signal cannot move it. Fix the ratio.")
+        limits = c["limits"]
+        if limits and None not in limits and not limits[0] < limits[1]:
+            raise ConvertError(f"{c['joint']} has no room to move (limits {limits[0]} to {limits[1]}). Fix its limits.")
+
+
+def convert(folder: Path, out: Path, robot_mass: float | None = None, velocity: Iterable[str] = ()) -> Result:
+    """Write ``robot.xml``, ``signals.json`` and the collision meshes into ``out``.
+
+    ``robot_mass`` is the robot's real mass in kg, if the CAD's total is wrong. ``velocity`` names the signals that
+    are spun at a speed (rollers, flywheels) instead of moved to a position.
+    """
+    folder, out, velocity = Path(folder), Path(out).resolve(), set(velocity)
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ConvertError(
+            f"{folder} has no readable manifest.json. Pass the Robot_... folder cad2ascope made."
+        ) from None
+    components = manifest["components"]
+    _check_manifest(components, velocity)
+
+    base = _group(manifest["base"], "robot", np.eye(4))
+    groups = [base]
+    for c in components:
+        g = _group(c, c["joint"], np.array(c["T0"], dtype=float))
+        g.component = c
+        groups.append(g)
+    if sum(g.mass for g in groups) <= 0:
+        raise ConvertError("The export has no mass in it. Give the parts materials in Onshape and export again.")
+
+    notes = []
+    massless = [g for g in groups if g.mass <= 0 and (g.component or manifest["base"])["mass"]["parts_without_mass"]]
+    if massless and (robot_mass is not None or massless[0] is base):  # cannot tell how heavy it should be
+        raise ConvertError(
+            f"The export gives no mass for {', '.join('the chassis' if g is base else g.name for g in massless)}. "
+            "Give its parts materials in Onshape, export again and build the robot folder again."
+        )
+    if missing := manifest["mass"]["parts_without_mass"]:
+        notes.append(f"Parts the export gives no mass for: {missing}. They weigh nothing here.")
+    light = manifest["mass"]["parts_without_material"]
+    if robot_mass is not None:
+        if not (math.isfinite(robot_mass) and robot_mass > 0):
+            raise ConvertError("The robot's mass must be more than 0 kg.")
+        notes.append(_set_robot_mass(groups, robot_mass))
+    elif light:
+        notes.append(
+            f"Parts with no material in Onshape: {light}. They weigh almost nothing here, so the robot is too light at "
+            f"{sum(g.mass for g in groups):.1f} kg. Weigh the robot and pass --robot-mass."
+        )
+
+    out.mkdir(parents=True, exist_ok=True)
+    root = ET.Element("mujoco", model="cad2yaps_robot")
+    # boundmass and boundinertia: a tiny or massless group would make MuJoCo refuse the whole robot.
+    ET.SubElement(root, "compiler", angle="degree", boundmass="0.001", boundinertia="1e-7", balanceinertia="true")
+    ET.SubElement(root, "option", integrator="implicitfast")
+    asset = ET.SubElement(root, "asset")
+    world = ET.SubElement(root, "worldbody")
+    ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1")
+    elements: list[ET.Element] = []
+    lowest = math.inf
+
+    for i, g in enumerate(groups):
+        c = g.component
+        if c is None:
+            element = ET.SubElement(world, "body", name="robot")
+            ET.SubElement(element, "freejoint", name="robot")
+        else:
+            above = 0 if c["parent_component"] is None else c["parent_component"] + 1
+            local = np.linalg.inv(groups[above].T0) @ g.T0
+            element = ET.SubElement(
+                elements[above], "body", name=g.name, pos=_text(local[:3, 3]), quat=_text(_quat(local[:3, :3]))
+            )
+            _joint(element, c, notes)
+        elements.append(element)
+        i6 = g.inertia[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
+        ET.SubElement(element, "inertial", pos=_text(g.center), mass=_text([g.mass]), fullinertia=_text(i6))
+        stem = "base" if c is None else f"component_{i - 1}"
+        bottom = _collision_mesh(folder / g.file, g.T0, out / f"{stem}.stl")
+        if bottom is None:
+            notes.append(f"{g.name} has no solid shape, so nothing can touch it.")
+            continue
+        lowest = min(lowest, bottom)
+        ET.SubElement(asset, "mesh", name=stem, file=str(out / f"{stem}.stl"), maxhullvert="64")
+        geom = ET.SubElement(element, "geom", name=stem, type="mesh", mesh=stem)
+        if c is not None:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
+            geom.set("contype", "0")
+    elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
+    if components:
+        contact = ET.SubElement(root, "contact")
+        for c in components:  # and not its own chassis
+            ET.SubElement(contact, "exclude", body1="robot", body2=c["joint"])
+
+    by_signal: dict[str, list[dict]] = {}
+    for c in components:
+        by_signal.setdefault(c["signal"], []).append(c)
+    _couple(root, by_signal)
+    inertias = _signal_inertias(ET.tostring(root, encoding="unicode"), by_signal)
+    signals = _actuators(root, by_signal, inertias, velocity)
+
+    ET.indent(root)
+    xml = ET.tostring(root, encoding="unicode") + "\n"
+    model = mujoco.MjModel.from_xml_string(xml)  # raises if MuJoCo rejects it
+    (out / "robot.xml").write_text(xml, encoding="utf-8", newline="\n")
+    (out / "signals.json").write_text(json.dumps(signals, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return Result(xml, signals, float(model.body_mass.sum()), notes)
+
+
+def _joint(element: ET.Element, c: dict, notes: list[str]) -> None:
+    kind = "slide" if c["type"] == "prismatic" else "hinge"
+    unit = 1.0 if kind == "slide" else math.degrees(1.0)
+    joint = ET.SubElement(element, "joint", name=c["joint"], type=kind, axis=_text(c["axis"]))
+    joint.set("ref", _text([_offset(c) * unit]))
+    joint.set("armature", _text([ARMATURE[kind]]))
+    limits = c["limits"]
+    if limits and None not in limits:
+        joint.set("limited", "true")
+        joint.set("range", _text([(v + _offset(c)) * unit for v in limits]))
+    elif limits and limits != [None, None]:
+        notes.append(f"{c['joint']} has only one limit in Onshape, so it is not limited. Set both.")
+
+
+def _collision_mesh(glb: Path, T0: np.ndarray, stl: Path) -> float | None:
+    """Write the part's convex hull in its joint frame. Returns its lowest point in robot frame, None if not solid."""
+    if not glb.is_file():
+        raise ConvertError(f"{glb} is missing. Build the robot folder again with cad2ascope.")
+    mesh = trimesh.load(glb, force="mesh")
+    if not isinstance(mesh, trimesh.Trimesh) or len(mesh.faces) == 0:
+        return None
+    try:
+        hull = mesh.convex_hull
+    except Exception:  # scipy's QhullError: every point in one plane
+        return None
+    if hull.volume < 1e-9:  # 1 mm^3
+        return None
+    bottom = float(hull.bounds[0][2])
+    hull.apply_transform(np.linalg.inv(T0))
+    hull.export(stl)
+    return bottom
+
+
+def _couple(root: ET.Element, by_signal: dict[str, list[dict]]) -> None:
+    """Joints that share a signal move together, like the stages of a cascade elevator."""
+    equality = None
+    for leader, *followers in by_signal.values():
+        for c in followers:
+            equality = ET.SubElement(root, "equality") if equality is None else equality
+            # MuJoCo couples movement away from ``ref``, so different zero offsets leave a constant.
+            constant = _gain(c) * (float(leader.get("zero_offset") or 0.0) - float(c.get("zero_offset") or 0.0))
+            poly = [constant, _gain(c) / _gain(leader), 0, 0, 0]
+            ET.SubElement(equality, "joint", joint1=c["joint"], joint2=leader["joint"], polycoef=_text(poly))
+
+
+def _signal_inertias(xml: str, by_signal: dict[str, list[dict]]) -> dict[str, float]:
+    """The mass (or inertia) each signal has to move, from the kinetic energy at a signal speed of 1."""
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    out = {}
+    for signal, comps in by_signal.items():
+        data.qvel[:] = 0
+        for c in comps:
+            data.qvel[model.joint(c["joint"]).dofadr[0]] = _gain(c)
+        mujoco.mj_forward(model, data)
+        mujoco.mj_energyVel(model, data)
+        out[signal] = 2 * float(data.energy[1])
+    return out
+
+
+def _signal_range(comps: list[dict]) -> list[float] | None:
+    """The signal values that keep every joint inside its limits, None if nothing limits it."""
+    lo, hi = -math.inf, math.inf
+    for c in comps:
+        if c["limits"] and None not in c["limits"]:
+            ends = sorted(v / _gain(c) + float(c.get("zero_offset") or 0.0) for v in c["limits"])
+            lo, hi = max(lo, ends[0]), min(hi, ends[1])
+    if not math.isfinite(lo):
+        return None
+    if lo >= hi:
+        raise ConvertError(
+            f"The joints that share {comps[0]['signal']} have limits that do not overlap. Fix the limits."
+        )
+    return [lo, hi]
+
+
+def _actuators(
+    root: ET.Element, by_signal: dict[str, list[dict]], inertias: dict[str, float], velocity: set[str]
+) -> list[dict]:
+    if not by_signal:
+        return []
+    actuator = ET.SubElement(root, "actuator")
+    signals = []
+    for actuator_id, (signal, comps) in enumerate(by_signal.items()):
+        leader = comps[0]
+        inertia, spin = inertias[signal], signal in velocity
+        common = {"name": signal, "joint": leader["joint"], "gear": _text([1 / _gain(leader)])}
+        limits = None if spin else _signal_range(comps)
+        if spin:
+            ET.SubElement(actuator, "velocity", common, kv=_text([inertia * RESPONSE]))
+        else:  # critically damped
+            gains = {"kp": _text([inertia * RESPONSE**2]), "kv": _text([2 * inertia * RESPONSE])}
+            position = ET.SubElement(actuator, "position", common | gains)
+            if limits:
+                position.set("ctrllimited", "true")
+                position.set("ctrlrange", _text(limits))
+        units = "m" if leader["type"] == "prismatic" else "rad"
+        signals.append(
+            {
+                "actuator_id": actuator_id,
+                "signal": signal,
+                "command": "velocity" if spin else "position",
+                "units": f"{units}/s" if spin else units,
+                "range": limits,
+                "start": 0.0 if spin else float(leader.get("zero_offset") or 0.0),  # where the CAD was exported
+                "joints": [c["joint"] for c in comps],
+            }
+        )
+    return signals
