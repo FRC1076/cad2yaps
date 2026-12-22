@@ -142,6 +142,9 @@ th, td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--ink); }
 thead th { font-size: 14px; font-weight: 400; }
 table code { overflow-wrap: normal; white-space: nowrap; }
 .mech table { min-width: 560px; }
+.times { padding-top: 6px; white-space: nowrap; }
+.times input { width: 4.5em; }
+.times-wrong { display: block; max-width: 260px; white-space: normal; font-weight: 600; }
 
 details:not(.mech) > summary { min-height: 44px; padding-block: 9px; font-weight: 600; cursor: pointer; }
 
