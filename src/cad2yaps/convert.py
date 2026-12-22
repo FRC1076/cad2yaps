@@ -128,11 +128,14 @@ def _check_manifest(components: list[dict], velocity: set[str]) -> None:
             raise ConvertError(f"{c['joint']} has no room to move (limits {limits[0]} to {limits[1]}). Fix its limits.")
 
 
-def convert(folder: Path, out: Path, robot_mass: float | None = None, velocity: Iterable[str] = ()) -> Result:
+def convert(
+    folder: Path, out: Path, robot_mass: float | None = None, velocity: Iterable[str] = (), visual: bool = False
+) -> Result:
     """Write ``robot.xml``, ``signals.json`` and the collision meshes into ``out``.
 
     ``robot_mass`` is the robot's real mass in kg, if the CAD's total is wrong. ``velocity`` names the signals that
-    are spun at a speed (rollers, flywheels) instead of moved to a position.
+    are spun at a speed (rollers, flywheels) instead of moved to a position. ``visual`` adds the colored CAD shapes for
+    MuJoCo's viewer; YAPS does not draw anything, so it does not need them.
     """
     folder, out, velocity = Path(folder), Path(out).resolve(), set(velocity)
     try:
@@ -180,7 +183,9 @@ def convert(folder: Path, out: Path, robot_mass: float | None = None, velocity: 
     ET.SubElement(root, "option", integrator="implicitfast")
     asset = ET.SubElement(root, "asset")
     world = ET.SubElement(root, "worldbody")
-    ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1")
+    floor = ET.SubElement(world, "geom", name="floor", type="plane", size="20 20 0.1")
+    if visual:
+        _scene(root, asset, world, floor)
     elements: list[ET.Element] = []
     lowest = math.inf
 
@@ -200,6 +205,8 @@ def convert(folder: Path, out: Path, robot_mass: float | None = None, velocity: 
         i6 = g.inertia[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
         ET.SubElement(element, "inertial", pos=_text(g.center), mass=_text([g.mass]), fullinertia=_text(i6))
         stem = "base" if c is None else f"component_{i - 1}"
+        if visual:
+            _visual_meshes(asset, element, folder / g.file, g.T0, out, stem)
         bottom = _collision_mesh(folder / g.file, g.T0, out / f"{stem}.stl")
         if bottom is None:
             notes.append(f"{g.name} has no solid shape, so nothing can touch it.")
@@ -207,6 +214,8 @@ def convert(folder: Path, out: Path, robot_mass: float | None = None, velocity: 
         lowest = min(lowest, bottom)
         ET.SubElement(asset, "mesh", name=stem, file=str(out / f"{stem}.stl"), maxhullvert="64")
         geom = ET.SubElement(element, "geom", name=stem, type="mesh", mesh=stem)
+        if visual:
+            geom.set("group", "3")  # the viewer hides group 3 until asked
         if c is not None:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
             geom.set("contype", "0")
     elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
@@ -242,6 +251,41 @@ def _joint(element: ET.Element, c: dict, notes: list[str]) -> None:
         joint.set("range", _text([(v + _offset(c)) * unit for v in limits]))
     elif limits and limits != [None, None]:
         notes.append(f"{c['joint']} has only one limit in Onshape, so it is not limited. Set both.")
+
+
+def _scene(root: ET.Element, asset: ET.Element, world: ET.Element, floor: ET.Element) -> None:
+    """Light, and a floor with 1 m squares, so motion is easy to see."""
+    look = ET.SubElement(root, "visual")
+    ET.SubElement(look, "headlight", ambient="0.4 0.4 0.4", diffuse="0.5 0.5 0.5", specular="0 0 0")
+    ET.SubElement(look, "global", offwidth="1920", offheight="1080")
+    ET.SubElement(world, "light", pos="2 -2 5", dir="-0.4 0.4 -1", directional="true", diffuse="0.5 0.5 0.5")
+    sky = {"type": "skybox", "builtin": "gradient", "rgb1": "0.75 0.83 0.92", "rgb2": "0.95 0.97 1"}
+    ET.SubElement(asset, "texture", sky | {"width": "256", "height": "1536"})
+    squares = {"type": "2d", "builtin": "checker", "rgb1": "0.42 0.44 0.47", "rgb2": "0.48 0.5 0.53"}
+    ET.SubElement(asset, "texture", squares | {"name": "floor", "width": "256", "height": "256"})
+    ET.SubElement(asset, "material", name="floor", texture="floor", texrepeat="0.5 0.5", texuniform="true")
+    floor.set("material", "floor")
+
+
+def _visual_meshes(asset: ET.Element, body: ET.Element, glb: Path, T0: np.ndarray, out: Path, stem: str) -> None:
+    """The CAD shapes, one mesh per color, which nothing can touch and which add no mass."""
+    if not glb.is_file():
+        return  # _collision_mesh explains
+    by_color: dict[tuple[int, ...], list[trimesh.Trimesh]] = {}
+    for part in trimesh.load(glb, force="scene").dump(concatenate=False):
+        if isinstance(part, trimesh.Trimesh) and len(part.faces):
+            color = tuple(int(v) for v in part.visual.material.main_color)
+            by_color.setdefault(color, []).append(trimesh.Trimesh(part.vertices, part.faces, process=False))
+    for i, (color, parts) in enumerate(by_color.items()):
+        mesh = trimesh.util.concatenate(parts)
+        mesh.apply_transform(np.linalg.inv(T0))
+        name = f"{stem}_visual_{i}"
+        mesh.export(out / f"{name}.stl")
+        # shell: MuJoCo works out a volume for every mesh, and refuses a flat or open one without this
+        ET.SubElement(asset, "mesh", name=name, file=str(out / f"{name}.stl"), inertia="shell")
+        rgba = _text(v / 255 for v in color)
+        look = {"name": name, "type": "mesh", "mesh": name, "rgba": rgba, "group": "2", "mass": "0"}
+        ET.SubElement(body, "geom", look | {"contype": "0", "conaffinity": "0"})
 
 
 def _collision_mesh(glb: Path, T0: np.ndarray, stl: Path) -> float | None:

@@ -19,6 +19,7 @@ uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 | --- | --- |
 | `--robot-mass KG` | The robot's real mass. Use it when parts have no material in Onshape, because those parts weigh almost nothing in the export. The missing mass goes into those parts. |
 | `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
+| `--visual` | Adds the colored CAD shapes, for looking at the robot in MuJoCo's viewer. YAPS doesn't need them. |
 
 It writes:
 
@@ -26,11 +27,13 @@ It writes:
 - `signals.json`: for each signal, its `actuator_id`, units, range and starting value.
 - `base.stl` and `component_N.stl`: simplified collision shapes.
 
-Look at the robot in MuJoCo's viewer:
+To look at the robot in MuJoCo's viewer, convert it with `--visual`, then run:
 
 ```bash
 uv run python -m mujoco.viewer --mjcf=out/robot.xml
 ```
+
+The sliders under **Control** move the mechanisms. Press **3** to show or hide the collision shapes, and **2** for the CAD shapes.
 
 In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then send **signal values**, the same numbers your robot code uses, with `queueActuatorCommand(actuator_id, ...)`. Ratios, directions and zero offsets are already built in. Send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own. Body 0 is the robot, and the components follow in `manifest.json` order.
 

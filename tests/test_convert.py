@@ -271,3 +271,22 @@ def test_missing_mesh_is_explained(tmp_path):
     (folder / "model_2.glb").unlink()
     with pytest.raises(ConvertError, match="model_2.glb is missing"):
         convert(folder, tmp_path / "out")
+
+
+def test_visual_shapes_change_only_the_looks(tmp_path):
+    folder = edited(tmp_path, awkward)
+    plain, _ = load(convert(folder, tmp_path / "a"))
+    model, data = load(convert(folder, tmp_path / "b", visual=True))
+    for field in ("body_mass", "body_inertia", "body_ipos", "actuator_gainprm", "qpos0"):
+        np.testing.assert_allclose(getattr(model, field), getattr(plain, field), atol=1e-12)
+    mujoco.mj_forward(model, data)
+    entries = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    for stem, entry in zip(["base", "component_0"], [entries["base"], entries["components"][0]], strict=True):
+        g = data.geom(f"{stem}_visual_0")
+        geom = model.geom(f"{stem}_visual_0")
+        assert geom.contype[0] == geom.conaffinity[0] == 0
+        mesh = model.mesh(geom.dataid[0])
+        points = model.mesh_vert[mesh.vertadr[0] : mesh.vertadr[0] + mesh.vertnum[0]] @ g.xmat.reshape(3, 3).T + g.xpos
+        want = trimesh.load(folder / entry["file"], force="mesh").bounds
+        np.testing.assert_allclose([points.min(0), points.max(0)] - data.body("robot").xpos, want, atol=1e-5)
+    np.testing.assert_allclose(model.geom("base_visual_0").rgba, np.array([97, 73, 148, 255]) / 255, atol=0.01)
