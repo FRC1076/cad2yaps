@@ -77,6 +77,25 @@ def test_the_parts_table_becomes_signals():
     assert by_command["position"]["joints"] == slides
 
 
+def test_stages_that_share_one_motor_split_the_distance():
+    """What the page sends when the student says that one motor moves both stages of the elevator."""
+    (stages,) = json.loads(web.inspect(str(EXPORT)))["stages"]
+    first, second = stages["joints"]
+    job = build(links={first: {"with": "", "ratio": 0.5}, second: {"with": first, "ratio": 0.5}})
+    lift = next(s for s in job["signals"] if s["signal"] == "elevator")
+    assert lift["joints"] == [first, second] and lift["range"] == pytest.approx([0, 1.4])
+
+    model = mujoco.MjModel.from_xml_path(str(Path(job["folder"]) / "robot.xml"))
+    data = mujoco.MjData(model)
+    top = model.jnt_bodyid[model.joint(second).id]
+    mujoco.mj_forward(model, data)
+    low = data.xpos[top][2]
+    for name in (first, second):
+        data.joint(name).qpos[0] = model.joint(name).range[1]
+    mujoco.mj_forward(model, data)
+    assert data.xpos[top][2] - low == pytest.approx(1.4)  # the whole distance, as the signal says
+
+
 def _demo(path: Path) -> Path:
     """An export with several kinds of mechanism: an elevator that carries an arm, whose grabber has wheels, and a climber."""
 

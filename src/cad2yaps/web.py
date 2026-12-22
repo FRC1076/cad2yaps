@@ -70,44 +70,11 @@ def _spins(name: str) -> bool:
     return any(fnmatch.fnmatch(name, p) for p in SPINS) and not any(fnmatch.fnmatch(name, p) for p in SPIN_NOT)
 
 
-def _from_cad(robot) -> tuple[dict[str, dict], list[str]]:
-    """What the CAD says about each j_ mate that moves, for the person to review, and the mates that stay still.
-
-    ``limits`` is [lowest, highest] in meters or radians, or None. ``endless`` is a mate that has no limits on purpose.
-    ``rides_on`` is the mate that carries this one, or "". ``parts`` counts the meshes that move with it and no other.
-    ``ratio`` is how far it moves for each unit of the mate that an Onshape relation ties it to, or None.
-
-    This belongs in cad2ascope, whose mechanisms() gives the same facts after 0.6.1. Remove it when the pin moves on.
-    """
-    moving = {j.child: j.name for j in robot.walk() if j.movable and re.fullmatch(r"j_[A-Za-z0-9_]+", j.name)}
-    carrier = {robot.root: ""}  # link -> the listed mate that moves it
-    parts: dict[str, int] = {}
-    details: dict[str, dict] = {}
-    still = []
-    for j in robot.walk():
-        above = carrier[j.parent]
-        carrier[j.child] = here = moving.get(j.child, above)
-        parts[here] = parts.get(here, 0) + len(robot.links[j.child].visuals)
-        if j.child in moving:
-            has_limits = j.type != "continuous" and j.lower is not None and j.upper is not None
-            details[j.name] = {
-                "limits": [j.lower, j.upper] if has_limits else None,
-                "endless": j.type == "continuous",
-                "rides_on": above,
-                "ratio": j.mimic.multiplier if j.mimic else None,
-            }
-        elif j.movable:
-            still.append(j.name)
-    for name, found in details.items():
-        found["parts"] = parts[name]
-    return details, still
-
-
 def inspect(zip_path: str, config_text: str = "") -> str:
     """The robot's mechanisms, for the page's list (web/mechanisms.js).
 
-    {"mates": [{joint, label, units, with, spins, and what _from_cad says}], "suggestions": [...], "still": [...]}.
-    "robot" is the assembly's name and "joints" every j_ mate, so the page can tell another robot from a new export.
+    What cad2ascope's mechanisms() gives, with a label for each mate and whether it starts as a spinning part. "joints" is
+    every j_ mate, so the page can tell another robot from a new export.
     With a config, there is one mate per signal and nothing to link, because the config already says so.
     """
     from cad2ascope.export import load_export
@@ -117,10 +84,6 @@ def inspect(zip_path: str, config_text: str = "") -> str:
         data = _yaml(config_text) if config_text else None
         with load_export(Path(zip_path)) as export:
             found = mechanisms(export.robot)
-            if "still" not in found:
-                details, found["still"] = _from_cad(export.robot)
-                found["mates"] = [m | details[m["joint"]] for m in found["mates"]]
-            found["robot"] = export.robot.name
         found["joints"] = [m["joint"] for m in found["mates"]]
         if data:
             mates, seen = [], set()
@@ -131,7 +94,9 @@ def inspect(zip_path: str, config_text: str = "") -> str:
                 seen.add(signal)
                 units = data["signals"][signal]["units"]
                 mates.append({"joint": joint, "label": signal, "units": units, "with": "", "spins": _spins(signal)})
-            return json.dumps(found | {"mates": mates, "suggestions": [], "still": [], "from_config": True})
+            return json.dumps(
+                found | {"mates": mates, "suggestions": [], "stages": [], "still": [], "from_config": True}
+            )
         for m in found["mates"]:
             m["label"] = m["joint"].removeprefix("j_")
             m["spins"] = m["units"] == "rad" and _spins(m["joint"])

@@ -45,7 +45,7 @@ function ask(cmd, fields = {}, stage = () => {}) {
 
 let exportFile = null;
 let configText = "";
-const list = window.cad2Mechanisms($("mechanisms"), { spins: true }); // mechanisms.js
+const list = window.cad2Mechanisms($("mechanisms"), { spins: true, ratios: true }); // mechanisms.js
 let unread = false; // whether the export that is chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
