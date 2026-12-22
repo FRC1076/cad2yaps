@@ -45,9 +45,12 @@ function ask(cmd, fields = {}, stage = () => {}) {
 
 let exportFile = null;
 let configText = "";
-let mates = [];
+const list = window.cad2Mechanisms($("mechanisms"), { spins: true }); // mechanisms.js
+let unread = false; // whether the export that is chosen now could not be read
+let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
 let busy = false;
+let settled = null; // what was typed for the last robot, so that another robot can start over
 
 const el = (tag, props = {}, ...children) => {
   const e = Object.assign(document.createElement(tag), props);
@@ -62,16 +65,30 @@ function showError(error) {
 }
 
 function refresh() {
-  $("build").disabled = busy || !exportFile || !mates.ready;
+  $("build").disabled = busy || !exportFile || !looked;
+  $("build-hint").textContent = unread ? "Choose another export zip first." : exportFile ? "Reading the export first." : "Choose an export zip first.";
+}
+
+const typed = () => ({ mass: $("mass").value, "leave-out": $("leave-out").value });
+
+// Clear what belongs to the last robot. What was typed since then is for this one, so it stays.
+function startOver() {
+  for (const [id, value] of Object.entries(settled || {})) {
+    if ($(id).value === value) $(id).value = $(id).defaultValue;
+  }
+  readout();
 }
 
 async function lookAtExport() {
   const mine = ++look;
-  mates = [];
-  $("parts").hidden = $("error").hidden = $("result").hidden = true;
+  looked = unread = false;
+  $("error").hidden = true;
+  $("mechanisms").hidden = true;
   $("leave-out-row").hidden = $("name-row").hidden = !!configText;
   $("config-clear").hidden = !configText;
   refresh();
+  $("inspect-status").hidden = false;
+  $("inspect-status").textContent = "Your robot's mechanisms will be listed here.";
   if (!exportFile) return;
   try {
     const zip = await exportFile.arrayBuffer();
@@ -79,93 +96,47 @@ async function lookAtExport() {
       if (mine === look) $("inspect-status").textContent = `${text}. The first time takes a little while.`;
     });
     if (mine !== look) return;
-    showParts(found);
+    if (list.show(found)) startOver();
+    settled = typed();
+    looked = true;
+    $("mechanisms").hidden = false;
+    $("inspect-status").hidden = true;
+    $("parts-hint").hidden = found.from_config;
   } catch (e) {
-    if (mine === look) showError(e);
+    if (mine !== look) return;
+    unread = true;
+    $("inspect-status").textContent = "The mechanisms could not be read.";
+    showError(e);
   } finally {
-    if (mine === look) $("inspect-status").textContent = "";
     refresh();
   }
 }
 
-function showParts(found) {
-  mates = found.mates;
-  mates.ready = true;
-  $("parts").hidden = false;
-  $("parts").classList.toggle("from-config", found.from_config);
-  $("parts-hint").hidden = found.from_config || !mates.length;
-  if (!mates.length) {
-    $("rows").replaceChildren(el("tr", {}, el("td", { colSpan: 5, textContent: "Nothing moves in this export. To make a mate move, start its name with j_ in Onshape and export again." })));
-  } else {
-    $("rows").replaceChildren(...mates.map(row));
-  }
-  $("suggestions").replaceChildren(
-    ...found.suggestions.map((s) => {
-      const label = s.name.replace(/^j_/, "");
-      const button = el("button", { type: "button", className: "secondary", textContent: `Move all ${s.joints.length} ${label} parts together` });
-      button.onclick = () => {
-        const [leader, ...rest] = s.joints;
-        for (const m of mates) {
-          if (m.joint === leader) m.link.value = "";
-          if (rest.includes(m.joint)) m.link.value = leader;
-        }
-        followLeaders();
-        button.remove();
-      };
-      return button;
-    }),
-  );
-  followLeaders();
-}
-
-function row(m) {
-  m.link = el("select", { ariaLabel: `${m.label} moves with` }, el("option", { value: "", textContent: "on its own" }));
-  for (const other of mates) {
-    if (other !== m && other.units === m.units) m.link.append(el("option", { value: other.joint, textContent: other.label }));
-  }
-  m.link.value = m.with;
-  m.reverse = el("input", { type: "checkbox", ariaLabel: `${m.label} is reversed` });
-  m.spin = el("input", { type: "checkbox", checked: m.spins, ariaLabel: `${m.label} spins` });
-  m.link.onchange = followLeaders;
-  m.spin.onchange = followLeaders;
-  const cell = (child, className = "") => el("td", { className }, child);
-  return el("tr", {}, cell(m.label), cell(m.units === "m" ? "slides" : "turns"), cell(m.link, "link"), cell(m.reverse, "link"), cell(m.spin));
-}
-
-function followLeaders() {
-  // A linked part has no command of its own, so its Spins box shows its leader's.
-  for (const m of mates) {
-    const leader = mates.find((o) => o.joint === m.link.value);
-    m.spin.disabled = !!leader;
-    if (leader) m.spin.checked = leader.spin.checked;
-  }
-}
-
 function options() {
-  const links = {};
-  if (!configText) for (const m of mates) links[m.joint] = { with: m.link.value, reverse: m.reverse.checked };
   const mass = $("mass").value.trim();
   if (!$("mass").validity.valid || (mass && !(Number(mass) > 0))) throw new Error("The robot's weight must be a number above 0. Leave it empty to use the CAD's.");
   return {
     config: configText,
     name: $("name").value,
-    links,
-    spin: mates.filter((m) => m.spin.checked && !m.spin.disabled).map((m) => m.joint),
+    links: list.links(),
+    spin: list.spinning(),
     leave_out: $("leave-out").value.split(",").map((s) => s.trim()).filter(Boolean),
     robot_mass: mass ? Number(mass) * Number($("mass-unit").value) : null,
   };
 }
 
 async function build() {
-  $("error").hidden = $("result").hidden = true;
+  $("error").hidden = true;
   let timer = null;
   try {
     const chosen = options();
+    settled = typed();
     busy = true;
     $("inputs").inert = true;
     refresh();
     $("stage").textContent = "Starting";
     $("elapsed").textContent = "A full robot can take a minute.";
+    $("build").hidden = $("back").hidden = true;
     $("progress").hidden = false;
     $("progress").scrollIntoView({ behavior: "smooth", block: "nearest" });
     const start = Date.now();
@@ -174,6 +145,8 @@ async function build() {
     const done = await ask("build", { zip, zipName: exportFile.name, options: chosen }, (text) => ($("stage").textContent = text));
     showResult(done);
   } catch (e) {
+    $("build").hidden = false;
+    $("back").hidden = !urls.length; // the last result is still there
     showError(e);
   } finally {
     clearInterval(timer);
@@ -195,28 +168,65 @@ function showResult({ job, name, data, picture }) {
   urls = [];
   $("result-title").textContent = `${job.robot_name} is ready`;
   const n = job.signals.length;
+  const pounds = Math.round(job.mass_kg / KG_PER_LB);
   const facts = [
-    [`It weighs ${job.mass_kg.toFixed(1)} kg (${Math.round(job.mass_kg / KG_PER_LB)} lb).`],
-    [n ? `It has ${n} ${n === 1 ? "slider" : "sliders"}: ${job.signals.map((s) => s.signal).join(", ")}.` : "Nothing on it moves."],
+    [`It weighs ${job.mass_kg.toFixed(1)} kg (${pounds} lb).`],
+    [n ? `It has ${n} ${n === 1 ? "slider" : "sliders"}.` : "Nothing on it moves."],
     job.check.lean < LEAN
       ? ["MuJoCo opened it, and it stands level."]
-      : [`MuJoCo opened it, but it leans ${job.check.lean.toFixed(0)}°. Something in the CAD may stick out below the wheels, such as a helper cube. Add its name under More settings, Parts to leave out, and build again.`, "warn"],
-    ...job.notes.map((note) => [note.replace("pass --robot-mass", "enter it under More settings"), note.startsWith("Changed") ? "" : "warn"]),
+      : [`MuJoCo opened it, but it leans ${job.check.lean.toFixed(0)}°. Something in the CAD may stick out below the wheels, such as a helper cube. Add its name to Parts to leave out, then build again.`, "warn"],
+    ...job.notes.map((note) => [note.replace("pass --robot-mass", "enter it in step 3"), note.startsWith("Changed") ? "" : "warn"]),
   ];
   $("facts").replaceChildren(...facts.map(([textContent, className = ""]) => el("li", { textContent, className })));
   $("download").href = url(data, "application/zip");
   $("download").download = name;
   $("picture").src = url(picture, "image/png");
   $("picture").alt = `${job.robot_name}, as exported`;
-  $("result").hidden = false;
-  $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("weighed").textContent = $("mass-unit").value === "1" ? `${job.mass_kg.toFixed(1)} kg` : `${pounds} lb`;
+  $("sliders").hidden = !n;
+  $("slider-rows").replaceChildren(...job.signals.map((s) => el("tr", {},
+    el("th", { scope: "row", textContent: s.signal }),
+    el("td", { textContent: s.command === "velocity" ? "Speed" : "Position" }),
+    el("td", { textContent: sliderRange(s) }))));
+  show("result");
+  $("result-title").focus({ preventScroll: true });
 }
+
+// The numbers as MuJoCo's viewer shows them: meters, radians, or those per second.
+function sliderRange({ range, units }) {
+  if (!range || range.includes(null)) return `No limits, in ${units}`;
+  return `${range.map((v) => String(Number(v.toFixed(2))).replace("-", "−")).join(" to ")} ${units}`;
+}
+
+// The page shows either the steps or the finished robot. Going back keeps every choice.
+function show(what) {
+  const done = what === "result";
+  $("result").hidden = !done;
+  $("inputs").hidden = $("cover").hidden = $("build").hidden = done;
+  window.scrollTo(0, 0);
+}
+$("again").onclick = () => {
+  show("inputs");
+  $("back").hidden = false;
+  $("back").focus({ preventScroll: true });
+};
+$("back").onclick = () => {
+  show("result");
+  $("result-title").focus({ preventScroll: true });
+};
+
+function readout() {
+  const mass = $("mass").value.trim();
+  $("readout").textContent = Number(mass) > 0 ? `${mass} ${$("mass-unit").selectedOptions[0].textContent}` : "CAD weight";
+}
+$("mass").oninput = $("mass-unit").onchange = readout;
+readout(); // a reload can keep the number
 
 function choose(file) {
   exportFile = file;
   $("name").value = file ? file.name.replace(/\.zip$/i, "").slice(0, 60) : "";
   $("drop").classList.toggle("has-file", !!exportFile);
-  $("drop-text").textContent = exportFile ? exportFile.name : "Choose the export zip, or drop it here";
+  $("drop-text").textContent = exportFile ? `${exportFile.name}, ${Math.max(0.1, exportFile.size / 1e6).toFixed(1)} MB` : "Drop the export zip here, or choose it";
   lookAtExport();
 }
 $("zip-file").onchange = (e) => choose(e.target.files[0] || null);

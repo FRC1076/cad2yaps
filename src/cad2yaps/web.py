@@ -70,17 +70,59 @@ def _spins(name: str) -> bool:
     return any(fnmatch.fnmatch(name, p) for p in SPINS) and not any(fnmatch.fnmatch(name, p) for p in SPIN_NOT)
 
 
-def inspect(zip_path: str, config_text: str = "") -> str:
-    """The moving parts for the page's table: {"mates": [{joint, units, with, spins}], "suggestions": [...]}.
+def _from_cad(robot) -> tuple[dict[str, dict], list[str]]:
+    """What the CAD says about each j_ mate that moves, for the person to review, and the mates that stay still.
 
-    With a config, there is one row per signal and nothing to link, because the config already says so.
+    ``limits`` is [lowest, highest] in meters or radians, or None. ``endless`` is a mate that has no limits on purpose.
+    ``rides_on`` is the mate that carries this one, or "". ``parts`` counts the meshes that move with it and no other.
+    ``ratio`` is how far it moves for each unit of the mate that an Onshape relation ties it to, or None.
+
+    This belongs in cad2ascope, whose mechanisms() gives the same facts after 0.6.1. Remove it when the pin moves on.
+    """
+    moving = {j.child: j.name for j in robot.walk() if j.movable and re.fullmatch(r"j_[A-Za-z0-9_]+", j.name)}
+    carrier = {robot.root: ""}  # link -> the listed mate that moves it
+    parts: dict[str, int] = {}
+    details: dict[str, dict] = {}
+    still = []
+    for j in robot.walk():
+        above = carrier[j.parent]
+        carrier[j.child] = here = moving.get(j.child, above)
+        parts[here] = parts.get(here, 0) + len(robot.links[j.child].visuals)
+        if j.child in moving:
+            has_limits = j.type != "continuous" and j.lower is not None and j.upper is not None
+            details[j.name] = {
+                "limits": [j.lower, j.upper] if has_limits else None,
+                "endless": j.type == "continuous",
+                "rides_on": above,
+                "ratio": j.mimic.multiplier if j.mimic else None,
+            }
+        elif j.movable:
+            still.append(j.name)
+    for name, found in details.items():
+        found["parts"] = parts[name]
+    return details, still
+
+
+def inspect(zip_path: str, config_text: str = "") -> str:
+    """The robot's mechanisms, for the page's list (web/mechanisms.js).
+
+    {"mates": [{joint, label, units, with, spins, and what _from_cad says}], "suggestions": [...], "still": [...]}.
+    "robot" is the assembly's name and "joints" every j_ mate, so the page can tell another robot from a new export.
+    With a config, there is one mate per signal and nothing to link, because the config already says so.
     """
     from cad2ascope.export import load_export
     from cad2ascope.inspect_cmd import mechanisms
 
     try:
-        if config_text:
-            data = _yaml(config_text)
+        data = _yaml(config_text) if config_text else None
+        with load_export(Path(zip_path)) as export:
+            found = mechanisms(export.robot)
+            if "still" not in found:
+                details, found["still"] = _from_cad(export.robot)
+                found["mates"] = [m | details[m["joint"]] for m in found["mates"]]
+            found["robot"] = export.robot.name
+        found["joints"] = [m["joint"] for m in found["mates"]]
+        if data:
             mates, seen = [], set()
             for joint, entry in (data.get("joints") or {}).items():
                 signal = entry["signal"]
@@ -89,9 +131,7 @@ def inspect(zip_path: str, config_text: str = "") -> str:
                 seen.add(signal)
                 units = data["signals"][signal]["units"]
                 mates.append({"joint": joint, "label": signal, "units": units, "with": "", "spins": _spins(signal)})
-            return json.dumps({"mates": mates, "suggestions": [], "from_config": True})
-        with load_export(Path(zip_path)) as export:
-            found = mechanisms(export.robot)
+            return json.dumps(found | {"mates": mates, "suggestions": [], "still": [], "from_config": True})
         for m in found["mates"]:
             m["label"] = m["joint"].removeprefix("j_")
             m["spins"] = m["units"] == "rad" and _spins(m["joint"])
@@ -178,10 +218,24 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
 
 
 def _picture(ascope: Path, manifest: dict) -> None:
-    from cad2ascope.render import load_glb, png_bytes, render
+    """The robot as exported, standing on a scale."""
+    import numpy as np
+    from cad2ascope.render import Mesh, load_glb, png_bytes, render
+    from trimesh.creation import box
 
     files = [manifest["base"]["file"], *(c["file"] for c in manifest["components"])]
-    picture = render([mesh for f in files for mesh in load_glb(ascope / f)], 800, 600)
+    meshes = [mesh for f in files for mesh in load_glb(ascope / f)]
+    if meshes:
+        points = np.vstack([m.vertices for m in meshes])
+        low, high = points.min(axis=0), points.max(axis=0)
+        side = 1.25 * max(high[0] - low[0], high[1] - low[1])
+        x, y = (low[:2] + high[:2]) / 2
+        # The scale touches the robot's lowest point, so a part that hangs below the wheels shows up as a gap.
+        for top, thick, rgba in ((0.0, 0.02, (1, 1, 1, 1)), (0.02, 0.04, (0.38, 0.286, 0.58, 1))):
+            plate = box(extents=(side, side, side * thick))
+            plate.apply_translation((x, y, low[2] - side * (top + thick / 2) - 1e-4))
+            meshes.append(Mesh(np.asarray(plate.vertices), np.asarray(plate.faces), np.array(rgba, dtype=float)))
+    picture = render(meshes, 960, 720)
     (WORK / "picture.png").write_bytes(png_bytes(picture))
 
 

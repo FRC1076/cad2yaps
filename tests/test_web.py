@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
@@ -76,12 +77,66 @@ def test_the_parts_table_becomes_signals():
     assert by_command["position"]["joints"] == slides
 
 
+def _demo(path: Path) -> Path:
+    """An export with several kinds of mechanism: an elevator that carries an arm, whose grabber has wheels, and a climber."""
+
+    def joint(name, kind, parent, child, limits=""):
+        mesh = f'<visual><geometry><mesh filename="{child}.glb"/></geometry></visual>'
+        return (
+            f'<link name="{child}">{mesh}</link><joint name="{name}" type="{kind}"><parent link="{parent}"/>'
+            f'<child link="{child}"/><axis xyz="0 0 1"/>{limits}</joint>'
+        )
+
+    def limit(low, high):
+        return f'<limit lower="{low}" upper="{high}" effort="1" velocity="1"/>'
+
+    links = [
+        joint("j_elevator", "prismatic", "base", "carriage", limit(0, 0.75)),
+        joint("j_arm", "revolute", "carriage", "arm", limit(-0.5, 1.5)),
+        joint("grabber_fixed", "fixed", "arm", "grabber"),
+        joint("j_grabber_wheel", "continuous", "grabber", "wheel"),
+        joint("j_grabber_wheel_1", "continuous", "grabber", "wheel_1"),
+        joint("j_climber", "prismatic", "base", "climber"),
+        joint("battery door", "revolute", "base", "door", limit(0, 1)),
+    ]
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("demo/urdf/demo.urdf", '<robot name="demo"><link name="base"/>' + "".join(links) + "</robot>")
+    return path
+
+
+def test_the_page_gets_what_the_cad_says_about_each_mechanism(tmp_path):
+    found = json.loads(web.inspect(str(_demo(tmp_path / "demo.zip"))))
+    keys = ("limits", "endless", "rides_on", "parts", "spins")
+    assert {m["joint"]: tuple(m[k] for k in keys) for m in found["mates"]} == {
+        "j_elevator": ([0, 0.75], False, "", 1, False),
+        "j_arm": ([-0.5, 1.5], False, "j_elevator", 2, False),  # the grabber is fixed to the arm
+        "j_grabber_wheel": (None, True, "j_arm", 1, True),
+        "j_grabber_wheel_1": (None, True, "j_arm", 1, True),
+        "j_climber": (None, False, "", 1, False),
+    }
+    assert found["suggestions"] == [{"name": "j_grabber_wheel", "joints": ["j_grabber_wheel", "j_grabber_wheel_1"]}]
+    assert found["still"] == ["battery door"]
+
+
+def test_the_page_has_everything_its_script_and_styles_use():
+    page = Path(__file__).parent.parent / "web"
+    html = (page / "index.html").read_text(encoding="utf-8")
+    ids = set(re.findall(r'\$\("([a-z0-9-]+)"\)', (page / "app.js").read_text(encoding="utf-8")))
+    assert not [i for i in ids if f'id="{i}"' not in html]
+    files = re.findall(r'(?:src|href)="([\w./-]+\.(?:js|css|svg))"', html)
+    files += re.findall(r'url\("([^"]+)"\)', (page / "theme.css").read_text(encoding="utf-8"))
+    assert "theme.css" in files and not [f for f in files if not (page / f).is_file()]
+
+
 def test_an_uploaded_config_is_used():
     first = build(links={"j_wrist": {"with": "", "reverse": True}})
     config = (Path(first["folder"]) / "advantagescope.yaml").read_text(encoding="utf-8")
     assert "direction: -1" in config
     found = json.loads(web.inspect(str(EXPORT), config))
     assert found["from_config"]
+    # Every mate, not only the config's, so the page can tell another robot from a new export of this one.
+    plain = json.loads(web.inspect(str(EXPORT)))
+    assert (found["robot"], found["joints"]) == (plain["robot"], [m["joint"] for m in plain["mates"]])
     assert [m["label"] for m in found["mates"]] == [s["signal"] for s in first["signals"]]
     job = build(config=config)
     assert job["signals"] == first["signals"]

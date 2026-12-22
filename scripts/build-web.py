@@ -37,6 +37,7 @@ cad2yaps and cad2ascope: BSD 3-Clause, Copyright (c) 2026, The Pioneer Robotics 
 MuJoCo (Google DeepMind): Apache License 2.0, https://github.com/google-deepmind/mujoco/blob/main/LICENSE
 Pyodide: Mozilla Public License 2.0, https://github.com/pyodide/pyodide/blob/main/LICENSE
 trimesh and fast-simplification: MIT License
+The fonts Lexend and Prompt: SIL Open Font License 1.1, in fonts/
 numpy, scipy, PyYAML, jsonschema, Jinja2 and the other Python packages: their licenses are inside the wheels in pyodide/
 
 """
