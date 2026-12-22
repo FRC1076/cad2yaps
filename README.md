@@ -43,9 +43,10 @@ The sliders under **Control** move the mechanisms. Press **3** to show or hide t
 uv run --extra drive cad2yaps-drive out
 ```
 
-It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive`. A gamepad works with either window in front. For the keyboard, click the control window first.
+It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. A gamepad works with either window in front. For the keyboard, click the control window first.
 
 - **Driving** follows the camera: pushing the stick drives away from you, even after you orbit the view.
+- **Turning** is on the right stick, or hold X or Y. On the keyboard it is Q and E, or the Left and Right arrows. The control window shows the heading and turning speed.
 - **Mechanisms** move one at a time. All the `--velocity` signals are one pick, and they spin only while you hold a trigger.
 - **Physics** is real for weight and mechanisms, so a top-heavy robot can tip over. The drivetrain is an ideal swerve that speeds up at 6 m/s² to 4 m/s; it does not model your motors or tires.
 - **If the robot leans,** something in the CAD sticks out below the wheels, such as a cube at the origin. Leave it out with `mesh.exclude_names` in the cad2ascope config.

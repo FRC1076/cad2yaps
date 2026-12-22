@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import math
+from collections import defaultdict
 
 import numpy as np
 import pytest
@@ -15,7 +16,7 @@ from test_convert import COUPLED, edited
 from cad2yaps.convert import ConvertError, convert
 from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs
 from cad2yaps.drive_viewer import Inbox
-from cad2yaps.drive_window import main
+from cad2yaps.drive_window import Gamepad, main, read_keyboard
 
 
 @pytest.fixture
@@ -59,6 +60,55 @@ def test_turning_is_counterclockwise_and_stays_put(driver):
     hold(driver, 1.5, turn=1)
     assert driver.data.qvel[5] == pytest.approx(TURN_SPEED, rel=0.05)
     assert np.hypot(*(driver.data.subtree_com[driver.robot][:2] - before)) < 0.3
+
+
+def test_the_status_shows_the_turn(driver):
+    hold(driver, 0.25, turn=1)
+    status = driver.status()
+    assert 0 < status["heading_deg"] < 90
+    assert status["turning_deg"] == pytest.approx(math.degrees(driver.data.qvel[5]), rel=0.01)
+
+
+class Pad:
+    """An SDL controller with these buttons held and axes moved."""
+
+    def __init__(self, buttons=(), axes=None):
+        self.buttons, self.axes, self.name = buttons, axes or {}, "test"
+
+    def attached(self):
+        return True
+
+    def get_button(self, b):
+        return b in self.buttons
+
+    def get_axis(self, a):
+        return self.axes.get(a, 0)
+
+
+def test_gamepad_turns_with_the_stick_or_the_buttons():
+    pg = pytest.importorskip("pygame")
+
+    def turn(**held):
+        pad, inp = object.__new__(Gamepad), Inputs()
+        pad.pad, pad.held = Pad(**held), set()
+        pad.read(inp)
+        assert inp == Inputs(turn=inp.turn)  # nothing else happens
+        return inp.turn
+
+    assert turn(axes={pg.CONTROLLER_AXIS_RIGHTX: -32767}) == 1  # left is counterclockwise
+    assert turn(axes={pg.CONTROLLER_AXIS_RIGHTX: 32767}) == -1
+    assert turn(buttons=[pg.CONTROLLER_BUTTON_X]) == 0.5
+    assert turn(buttons=[pg.CONTROLLER_BUTTON_Y]) == -0.5
+
+
+def test_keyboard_turns_with_either_pair_of_keys(monkeypatch):
+    pg = pytest.importorskip("pygame")
+    for key, way in ((pg.K_q, 0.5), (pg.K_LEFT, 0.5), (pg.K_e, -0.5), (pg.K_RIGHT, -0.5)):
+        held = defaultdict(bool, {key: True})
+        monkeypatch.setattr(pg.key, "get_pressed", lambda held=held: held)
+        inp = Inputs()
+        read_keyboard(inp, [])
+        assert inp == Inputs(turn=way)
 
 
 def test_speed_ranges_stop_at_both_ends(driver):

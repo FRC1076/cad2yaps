@@ -153,7 +153,7 @@ class Driver:
         away = d.xipos[1:, :2] - com[:2]
         turning = d.ximat[1:].reshape(-1, 3, 3)[:, 2, :] ** 2 * m.body_inertia[1:]
         inertia = float((m.body_mass[1:] * (away**2).sum(1)).sum() + turning.sum())
-        spin = d.xmat[self.robot].reshape(3, 3)[2] @ d.qvel[3:6]  # about the vertical
+        spin = self._spin()
         torque = inertia * (deadband(inp.turn) * TURN_SPEED * scale - spin) / CATCH_UP
         torque = min(max(torque, -most * TURN_ARM), most * TURN_ARM)
 
@@ -161,11 +161,18 @@ class Driver:
         at_floor = np.array([com[0], com[1], 0.0]) - d.xipos[self.robot]  # MuJoCo applies it at the body's center
         d.xfrc_applied[self.robot] = [*force, *(np.cross(at_floor, force) + [0, 0, torque])]
 
+    def _spin(self) -> float:
+        """How fast the robot turns about the vertical, in rad/s, counterclockwise seen from above."""
+        return float(self.data.xmat[self.robot].reshape(3, 3)[2] @ self.data.qvel[3:6])
+
     def status(self) -> dict:
         d = self.data
+        ahead = d.xmat[self.robot].reshape(3, 3)[:, 0]  # the way the robot's front points
         out = {
             "speed_range": SPEED_RANGES[self.speed_range][1],
             "speed": float(np.hypot(*d.qvel[:2])),
+            "heading_deg": math.degrees(math.atan2(ahead[1], ahead[0])),
+            "turning_deg": math.degrees(self._spin()),
             "tipped": bool(d.xmat[self.robot][8] < UPRIGHT),
             "mechanism": None,
         }

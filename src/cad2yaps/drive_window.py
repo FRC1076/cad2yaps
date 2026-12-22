@@ -19,9 +19,11 @@ from cad2yaps.drive import Inputs
 os.environ.setdefault("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 
+BUTTON_TURN = 0.5  # how hard X, Y and the keys turn, as a share of full stick, which is a whole turn a second
+
 CONTROLS = (
     ("Drive (away from the camera is forward)", "Left stick", "W A S D"),
-    ("Turn", "Right stick", "Q E"),
+    ("Turn left or right", "Right stick, or X / Y", "Q E, or Left / Right"),
     ("Pick a mechanism", "Bumpers", "1 to 9"),
     ("Move it down or up, or spin rollers", "Triggers", "Down / Up"),
     ("Mechanisms back to where they started", "A", "Z"),
@@ -71,6 +73,8 @@ class Gamepad:
         inp.left -= axis(pg.CONTROLLER_AXIS_LEFTX)
         inp.turn -= axis(pg.CONTROLLER_AXIS_RIGHTX)
         inp.mechanism += axis(pg.CONTROLLER_AXIS_TRIGGERRIGHT) - axis(pg.CONTROLLER_AXIS_TRIGGERLEFT)
+        inp.turn += BUTTON_TURN * self.pad.get_button(pg.CONTROLLER_BUTTON_X)
+        inp.turn -= BUTTON_TURN * self.pad.get_button(pg.CONTROLLER_BUTTON_Y)
         buttons = {
             "next_mechanism": pg.CONTROLLER_BUTTON_RIGHTSHOULDER,
             "previous_mechanism": pg.CONTROLLER_BUTTON_LEFTSHOULDER,
@@ -91,7 +95,7 @@ def read_keyboard(inp: Inputs, pressed: list[int]) -> None:
     k = pg.key.get_pressed()
     inp.forward += k[pg.K_w] - k[pg.K_s]
     inp.left += k[pg.K_a] - k[pg.K_d]
-    inp.turn += k[pg.K_q] - k[pg.K_e]
+    inp.turn += BUTTON_TURN * ((k[pg.K_q] or k[pg.K_LEFT]) - (k[pg.K_e] or k[pg.K_RIGHT]))
     inp.mechanism += k[pg.K_UP] - k[pg.K_DOWN]
     once = {pg.K_z: "reset_mechanisms", pg.K_r: "reset_robot", pg.K_MINUS: "slower", pg.K_EQUALS: "faster"}
     for key in pressed:
@@ -115,7 +119,10 @@ def draw(screen, font, status: dict | None, pad: str | None) -> None:
     if status is None:
         put(18, 44, "Opening the MuJoCo viewer...", dim)
     else:
+        # "+ 0" after rounding, so a robot at rest never shows -0
+        heading, turning = (round(status[k]) + 0 for k in ("heading_deg", "turning_deg"))
         put(18, 44, f"Speed range: {status['speed_range']}     Now: {status['speed']:.1f} m/s")
+        put(350, 44, f"Heading: {heading}°     Turning: {turning}°/s")
         m = status["mechanism"]
         if m:
             put(18, 72, f"Mechanism {m['number']} of {m['count']}: {m['name']} = {m['value']:.2f} {m['units']}")
@@ -154,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     threading.Thread(target=listen, daemon=True).start()
     try:
         pg.init()
-        screen = pg.display.set_mode((680, 396))
+        screen = pg.display.set_mode((720, 396))
         pg.display.set_caption("cad2yaps drive")
         font, clock, pad = pg.font.Font(None, 23), pg.time.Clock(), Gamepad()
         while viewer.poll() is None:
