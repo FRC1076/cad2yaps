@@ -1,6 +1,6 @@
 {
   "tool": "cad2ascope",
-  "tool_version": "0.4.1",
+  "tool_version": "0.5.0",
   "source": {
     "input": "coupled.zip",
     "sha256": "c060c5a516d1b7b2dc51f87548d69ddfcf2d76e4ad7479a9b4b165b70d45f4bb",

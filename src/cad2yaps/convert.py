@@ -81,7 +81,7 @@ def _group(entry: dict, name: str, T0: np.ndarray) -> _Group:
     if mass is None:
         raise ConvertError(
             "manifest.json has no mass in it. Build the robot folder again with a cad2ascope that writes mass "
-            "(newer than 0.4.1)."
+            "(0.5.0 or newer)."
         )
     center, inertia = np.zeros(3), np.zeros((3, 3))
     if mass["center_of_mass"] is not None:

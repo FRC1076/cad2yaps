@@ -174,7 +174,7 @@ def test_signal_ids_match_the_model(tmp_path):
 @pytest.mark.parametrize(
     ("edit", "message"),
     [
-        (lambda m: m["base"].pop("mass"), "newer than 0.4.1"),
+        (lambda m: m["base"].pop("mass"), "0.5.0 or newer"),
         (lambda m: m["components"][2].update(limits=[1, 1]), "no room to move"),
         (lambda m: m["components"][2].update(ratio=0), "ratio of 0"),
         (lambda m: m["components"][1].update(limits=[0.8, 0.9]), "do not overlap"),

@@ -9,7 +9,7 @@ Status: **early.** The model loads and runs through YAPS's `NativePhysicsBridge`
 
 ## Use it
 
-You need [uv](https://docs.astral.sh/uv/) and a robot folder from a cad2ascope that writes mass. Version 0.4.1 does not.
+You need [uv](https://docs.astral.sh/uv/) and a robot folder made by cad2ascope 0.5.0 or newer. Older versions leave out the mass.
 
 ```bash
 uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
