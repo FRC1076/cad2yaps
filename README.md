@@ -81,3 +81,7 @@ uv run python -m http.server 8765 -d _site
 Then open http://localhost:8765. The first build compiles one library, which takes a few minutes. `.github/workflows/pages.yml` publishes the page when `main` changes. The page is public even though this repo is private, and it contains cad2yaps's Python code.
 
 Robot models contain team CAD. Never commit them here.
+
+## AI assistance
+
+cad2yaps was built by [FRC Team 1076 PiHi Samurai](https://github.com/FRC1076) using [Claude Code](https://claude.com/claude-code). It is released under a [BSD 3-Clause license](LICENSE), and is free for any team to use. Please don't use cad2yaps if you're uncomfortable using tools built with AI assistance.

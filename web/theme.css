@@ -149,6 +149,7 @@ table code { overflow-wrap: normal; white-space: nowrap; }
 details:not(.mech) > summary { min-height: 44px; padding-block: 9px; font-weight: 600; cursor: pointer; }
 
 .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; padding-block: 24px; border-top: 2px solid var(--ink); font-size: 14px; }
+.foot p { flex: 1 1 100%; }
 
 @media (max-width: 640px) {
   .number { flex-basis: 100%; font-size: 150px; }
