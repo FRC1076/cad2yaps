@@ -27,7 +27,7 @@ dev = [
     "pytest>=8.3",
     "ruff>=0.8",
     # what the web page runs; scripts/build-web.py builds the site from this tag
-    "cad2ascope @ git+https://github.com/FRC1076/cad2ascope@v0.6.0",
+    "cad2ascope @ git+https://github.com/FRC1076/cad2ascope@v0.6.1",
 ]
 
 [build-system]
