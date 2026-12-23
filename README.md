@@ -80,7 +80,7 @@ uv run --all-extras python scripts/build-web.py
 uv run python -m http.server 8765 -d _site
 ```
 
-Then open http://localhost:8765. The first build compiles one library, which takes a few minutes. `.github/workflows/pages.yml` publishes the page when `main` changes. The page is public even though this repo is private, and it contains cad2yaps's Python code.
+Then open http://localhost:8765. The first build compiles one library, which takes a few minutes. `.github/workflows/pages.yml` publishes the page when `main` changes. The page contains cad2yaps's Python code.
 
 Robot models contain team CAD. Never commit them here.
 

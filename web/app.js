@@ -46,7 +46,7 @@ function ask(cmd, fields = {}, stage = () => {}) {
 let exportFile = null;
 let configText = "";
 const list = window.cad2Mechanisms($("mechanisms"), { spins: true, ratios: true }); // mechanisms.js
-let unread = false; // whether the export that is chosen now could not be read
+let unread = ""; // which file to change, when the ones chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
 let busy = false;
@@ -64,9 +64,18 @@ function showError(error) {
   $("error").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+// A file that can't be read is explained under the box it was chosen in. An export problem can also come from the
+// config, so the box is the one that changed last.
+function showFileError(error, box) {
+  box.after($("file-error"));
+  $("file-error").textContent = error.message;
+  $("file-error").hidden = false;
+  $("file-error").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
 function refresh() {
   $("build").disabled = busy || !exportFile || !looked;
-  $("build-hint").textContent = unread ? "Choose another export zip first." : exportFile ? "Reading the export first." : "Choose an export zip first.";
+  $("build-hint").textContent = unread ? `Choose another ${unread} first.` : exportFile ? "Reading the export first." : "Choose an export zip first.";
 }
 
 const typed = () => ({ mass: $("mass").value, "leave-out": $("leave-out").value });
@@ -79,10 +88,11 @@ function startOver() {
   readout();
 }
 
-async function lookAtExport() {
+async function lookAtExport(box) {
   const mine = ++look;
-  looked = unread = false;
-  $("error").hidden = true;
+  looked = false;
+  unread = "";
+  $("error").hidden = $("file-error").hidden = true;
   $("mechanisms").hidden = true;
   $("leave-out-row").hidden = $("name-row").hidden = !!configText;
   $("config-clear").hidden = !configText;
@@ -104,9 +114,9 @@ async function lookAtExport() {
     $("parts-hint").hidden = found.from_config;
   } catch (e) {
     if (mine !== look) return;
-    unread = true;
+    unread = box === $("drop") ? "export zip" : "config";
     $("inspect-status").textContent = "The mechanisms could not be read.";
-    showError(e);
+    showFileError(e, box);
   } finally {
     refresh();
   }
@@ -227,7 +237,7 @@ function choose(file) {
   $("name").value = file ? file.name.replace(/\.zip$/i, "").slice(0, 60) : "";
   $("drop").classList.toggle("has-file", !!exportFile);
   $("drop-text").textContent = exportFile ? `${exportFile.name}, ${Math.max(0.1, exportFile.size / 1e6).toFixed(1)} MB` : "Drop the export zip here, or choose it";
-  lookAtExport();
+  lookAtExport($("drop"));
 }
 $("zip-file").onchange = (e) => choose(e.target.files[0] || null);
 $("sample").onclick = async () => {
@@ -237,7 +247,7 @@ $("sample").onclick = async () => {
     $("zip-file").value = "";
     choose(new File([await r.blob()], "sample.zip"));
   } catch (e) {
-    showError(e);
+    showFileError(e, $("drop"));
   }
 };
 for (const [type, over] of [["dragenter", true], ["dragover", true], ["dragleave", false], ["drop", false]]) {
@@ -245,12 +255,12 @@ for (const [type, over] of [["dragenter", true], ["dragover", true], ["dragleave
 }
 $("config-file").onchange = async (e) => {
   configText = e.target.files[0] ? await e.target.files[0].text() : "";
-  lookAtExport();
+  lookAtExport($("config-field"));
 };
 $("config-clear").onclick = () => {
   $("config-file").value = "";
   configText = "";
-  lookAtExport();
+  lookAtExport($("drop"));
 };
 $("build").onclick = build;
 
