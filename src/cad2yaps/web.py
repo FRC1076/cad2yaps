@@ -22,6 +22,7 @@ from cad2yaps import __version__
 from cad2yaps.convert import ConvertError, convert
 
 WORK = Path("/work/out")
+MOVED_BACK = "in the wrong place"  # in cad2ascope's warning about parts that Onshape's export misplaced
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # fixed, so the same robot always zips to the same bytes
 SPINS = ("*wheel*", "*roller*", "*spindexer*")  # names that usually mean a part that spins freely
 SPIN_NOT = ("*pivot*", "*arm*", "*hood*", "*turret*", "*deploy*")
@@ -155,7 +156,10 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         robot.mkdir(parents=True)
         config = robot / "advantagescope.yaml"
         config.write_text(text, encoding="utf-8", newline="\n")
-        ascope = build_folder(zip_path, config, WORK / "ascope", WORK, progress=stage, sweep_log=None).folder
+        built = build_folder(zip_path, config, WORK / "ascope", WORK, progress=stage, sweep_log=None)
+        ascope = built.folder
+        # The page shows one picture, not cad2ascope's preview images. Its other warnings stay in report.md.
+        moved = [w.replace("the preview images", "the picture") for w in built.warnings if MOVED_BACK in w]
         manifest = json.loads((ascope / "manifest.json").read_text(encoding="utf-8"))
         stage("Making the MuJoCo robot")
         velocity = {joints[j]["signal"] for j in o.get("spin") or [] if j in joints}
@@ -173,7 +177,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
                 "robot_name": manifest["robot"]["name"],
                 "mass_kg": result.mass_kg,
                 "signals": result.signals,
-                "notes": result.notes,
+                "notes": moved + result.notes,
                 "picture": str(WORK / "picture.png"),
                 "folder": str(robot),
             }
