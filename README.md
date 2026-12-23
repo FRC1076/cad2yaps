@@ -5,7 +5,7 @@ Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https
 1. **[cad2ascope](https://github.com/FRC1076/cad2ascope)** reads the Onshape export. It finds the moving mechanisms, puts the robot in the WPILib frame, and adds up mass and inertia.
 2. **cad2yaps** (this repo) reads the folder cad2ascope made and writes a MuJoCo model.
 
-Status: **early.** The model loads and runs through YAPS's `NativePhysicsBridge`. `YapsWorld`, the class robot projects use, can't accept a custom robot yet, so you can't drive one from robot code.
+Status: **early.** YAPS's `main` can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Robot code can't run the mechanisms' motor controllers in YAPS yet.
 
 ## In the browser
 
@@ -23,7 +23,7 @@ uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 | --- | --- |
 | `--robot-mass KG` | The robot's real mass. Use it when parts have no material in Onshape, because those parts weigh almost nothing in the export. The missing mass goes into those parts. |
 | `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
-| `--portable` | Puts the meshes in a `meshes` folder and names them relative to `robot.xml`, so you can move or zip the result. YAPS can't load a robot made this way. |
+| `--portable` | Puts the meshes in a `meshes` folder and names them relative to `robot.xml`, so you can move or zip the result. The web page always does this. |
 | `--visual` | Adds the colored CAD shapes, for looking at the robot in MuJoCo's viewer. YAPS doesn't need them. |
 
 It writes:
@@ -42,7 +42,7 @@ The sliders under **Control** move the mechanisms. Press **3** to show or hide t
 
 ## Drive it
 
-`cad2yaps-drive` drives the robot around in MuJoCo's viewer with a gamepad or the keyboard, before YAPS or robot code can:
+`cad2yaps-drive` drives the robot around in MuJoCo's viewer with a gamepad or the keyboard, without YAPS or robot code:
 
 ```bash
 uv run --extra drive cad2yaps-drive out
@@ -60,7 +60,21 @@ It opens the viewer and a small control window that lists the controls, which ma
 
 ## Use it in YAPS
 
-In YAPS, load the text of `robot.xml` with `NativePhysicsBridge.loadMjcf`, then send **signal values**, the same numbers your robot code uses, with `queueActuatorCommand(actuator_id, ...)`. Ratios, directions and zero offsets are already built in. Send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own. Body 0 is the robot, and the components follow in `manifest.json` order.
+YAPS's `main` loads the robot from its file. No YAPS release has this yet, and the names below may change before one does. In this example, `config` is your drivetrain's `RobotSimulationConfig` and `nativeLibrary` is the path of the YAPS native library.
+
+```java
+RobotModel robot = RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot");
+try (YapsWorld world = YapsWorld.create(config, nativeLibrary, robot)) {
+  world.setMotorCommand("elevator", 0.3);
+  world.stepRobotPeriod();
+  double height = world.jointPosition("j_elevator");
+}
+```
+
+- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints.
+- **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.
+- **Robot code** can run the four drive modules in YAPS, but not a mechanism's motor controller yet. Until it can, move mechanisms with `setMotorCommand`.
+- **Limits:** a custom robot only works in a world with one robot, no game pieces and no field structures.
 
 ## What is not real yet
 
