@@ -64,6 +64,24 @@ def test_a_drivetrain_is_not_a_rivet():
     assert "*[!d]rivet*" in (folder / "advantagescope.yaml").read_text(encoding="utf-8")
 
 
+def test_misplaced_parts_are_put_back_and_named(tmp_path):
+    """Onshape can write a subassembly's meshes in robot coordinates and then move them again with the link's frame."""
+    place = '<origin xyz="0.2 0.3 0.1" rpy="0 0 0"/>'
+    mesh = '<geometry><mesh filename="meshes/wrist.glb"/></geometry>'
+    wheel = (
+        f'<link name="gearbox">{f"<visual>{place}{mesh}</visual>" * 2}</link>'
+        f'<joint name="f" type="fixed">{place}<parent link="drivetrain"/><child link="gearbox"/></joint></robot>'
+    )
+    export = tmp_path / "moved.zip"
+    with zipfile.ZipFile(EXPORT) as old, zipfile.ZipFile(export, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            new.writestr(name, data.replace(b"</robot>", wheel.encode()) if name.endswith(".urdf") else data)
+    job = json.loads(web.build(str(export), "{}"))
+    assert [n for n in job["notes"] if "'gearbox'" in n and "moved it back" in n and "in the picture" in n], job
+    assert not [n for n in build()["notes"] if web.MOVED_BACK in n]
+
+
 def test_the_parts_table_becomes_signals():
     found = json.loads(web.inspect(str(EXPORT)))
     joints = [m["joint"] for m in found["mates"]]
