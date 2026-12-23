@@ -5,7 +5,7 @@ Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https
 1. **[cad2ascope](https://github.com/FRC1076/cad2ascope)** reads the Onshape export. It finds the moving mechanisms, puts the robot in the WPILib frame, and adds up mass and inertia.
 2. **cad2yaps** (this repo) reads the folder cad2ascope made and writes a MuJoCo model.
 
-Status: **early.** YAPS's `main` can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Robot code can't run the mechanisms' motor controllers in YAPS yet.
+Status: **early.** YAPS v0.10.1 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Robot code can't run the mechanisms' motor controllers in YAPS yet.
 
 ## In the browser
 
@@ -60,21 +60,30 @@ It opens the viewer and a small control window that lists the controls, which ma
 
 ## Use it in YAPS
 
-YAPS's `main` loads the robot from its file. No YAPS release has this yet, and the names below may change before one does. In this example, `config` is your drivetrain's `RobotSimulationConfig` and `nativeLibrary` is the path of the YAPS native library.
+This describes YAPS [v0.10.1](https://github.com/HolyArtist31656/YAPS/tree/v0.10.1) and its `SimWorld` class. YAPS is still changing quickly, so names may differ in other versions. The example ran against v0.10.1 with this repo's test robot, which has a two-stage elevator and a wrist:
 
 ```java
-RobotModel robot = RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot");
-try (YapsWorld world = YapsWorld.create(config, nativeLibrary, robot)) {
-  world.setMotorCommand("elevator", 0.3);
-  world.stepRobotPeriod();
-  double height = world.jointPosition("j_elevator");
+RobotModel model = RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot");
+RobotSimConfig config =
+    new RobotSimConfig().withTrackWidth(Meters.of(0.60)).withRobotModel(model);
+
+try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
+  SimRobot robot = world.getRobot(0);
+  robot.setMotorCommand("wrist", 0.1745); // its "start" in signals.json
+  robot.setMotorCommand("elevator", 0.3);
+  for (int i = 0; i < 100; i++) {
+    world.simIterate(); // 20 ms
+  }
+  System.out.println(robot.getJointPosition("j_elevator_stage1")); // 0.145
 }
 ```
 
-- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints.
+- **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. The mass comes from `robot.xml`, so `withMass` has no effect.
+- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 5 mm.
 - **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.
 - **Robot code** can run the four drive modules in YAPS, but not a mechanism's motor controller yet. Until it can, move mechanisms with `setMotorCommand`.
-- **Limits:** a custom robot only works in a world with one robot, no game pieces and no field structures.
+- **Works with** game pieces (`withGamePieceCount`), obstacles (`withObstacles`), and season fields made only of rigid walls, boxes and MuJoCo elements.
+- **Doesn't work with** more than one robot, `withField`, `withHeadless`, or a season field with ramps, funnels, nets or bending walls. That includes YAPS's 2026 field, `withSeasonField("rebuilt")`. YAPS stops with an error that gives the reason.
 
 ## What is not real yet
 
