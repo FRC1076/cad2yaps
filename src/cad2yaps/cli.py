@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
         "--velocity", action="append", default=[], metavar="SIGNAL", help="a signal that spins at a speed (repeatable)"
     )
     p.add_argument("--visual", action="store_true", help="add the colored CAD shapes, to look at in MuJoCo's viewer")
-    p.add_argument("--portable", action="store_true", help="make a folder you can move or zip (not for YAPS)")
+    p.add_argument("--portable", action="store_true", help="make a folder you can move or zip")
     a = p.parse_args(argv)
     try:
         result = convert(a.folder, a.out, a.robot_mass, a.velocity, a.visual, a.portable)

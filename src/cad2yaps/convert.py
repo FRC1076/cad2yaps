@@ -142,8 +142,7 @@ def convert(
     ``robot_mass`` is the robot's real mass in kg, if the CAD's total is wrong. ``velocity`` names the signals that
     are spun at a speed (rollers, flywheels) instead of moved to a position. ``visual`` adds the colored CAD shapes for
     MuJoCo's viewer; YAPS does not draw anything, so it does not need them. ``portable`` puts the meshes in a
-    ``meshes`` folder and names them from robot.xml's own folder, so the result can be moved or zipped. YAPS loads the
-    XML as text, with no folder to look in, so it needs the full paths.
+    ``meshes`` folder and names them from robot.xml's own folder, so the result can be moved or zipped.
 
     Under Pyodide there is no ``mujoco`` package, so there the web page opens the model with MuJoCo's own web build.
     """
