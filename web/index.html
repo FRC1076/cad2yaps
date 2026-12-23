@@ -41,6 +41,7 @@
             <input type="file" id="zip-file" accept=".zip">
             <span id="drop-text">Drop the export zip here, or choose it</span>
           </label>
+          <p id="file-error" role="alert" hidden></p>
           <p class="small">No export handy? <button type="button" class="text" id="sample">Try a small sample robot</button></p>
         </div>
         <div class="panel">
@@ -72,7 +73,7 @@
           </label>
           <details>
             <summary>Use a cad2ascope config instead</summary>
-            <label class="field">Robot config
+            <label class="field" id="config-field">Robot config
               <input type="file" id="config-file" accept=".yaml,.yml">
               <small>If your robot already has an <code>advantagescope.yaml</code>. It replaces the choices above, except Spins and the weight.</small>
             </label>
