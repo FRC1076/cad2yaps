@@ -84,7 +84,7 @@ try (YapsWorld world = YapsWorld.create(config, nativeLibrary, robot)) {
 
 ## The web page
 
-The page is `web/`. `theme.css`, `mechanisms.js` and `fonts/` are the same files as in cad2ascope's `app_static/`: change both copies together. `cover.svg` is a placeholder drawing for a student to replace. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). To build and try it:
+The page is `web/`. The look it shares with the other cad2 tools (`theme.css`, `mechanisms.js` and `fonts/`) isn't here: `scripts/build-web.py` copies it from the cad2ascope version pinned in `pyproject.toml`. To change it, change cad2ascope, then pin the release that has the change. `cover.svg` is a placeholder drawing for a student to replace. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). To build and try it:
 
 ```bash
 uv run --all-extras python scripts/build-web.py

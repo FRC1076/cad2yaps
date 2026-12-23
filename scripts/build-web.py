@@ -2,8 +2,9 @@
 # Copyright (c) 2026, The Pioneer Robotics Developers
 """Assemble the web page into a static site folder that works from any host, such as GitHub Pages.
 
-The site is web/, cad2yaps's own wheel, MuJoCo's web build, and three things from cad2ascope's site, which this script
-builds from the tag pinned in pyproject.toml: cad2ascope's wheels, its copy of Pyodide, and a small sample robot.
+The site is web/, cad2yaps's own wheel, MuJoCo's web build, and four things from cad2ascope's site, which this script
+builds from the tag pinned in pyproject.toml: cad2ascope's wheels, its copy of Pyodide, a small sample robot, and the
+look that the cad2 tools share (theme.css, mechanisms.js and fonts/).
 
 Usage: uv run python scripts/build-web.py [--out _site] [--fs-wheel <fast_simplification...wasm32.whl>]
 
@@ -30,6 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # The npm package for the mujoco version in pyproject.toml, and the hash npm publishes for it.
 MUJOCO = "4.1.0"
 MUJOCO_SHA512 = "o24tXKVpfg/cxTam0mw5jijh8X76yz3HFaCWmrgdV+e1/7+Fd/09HD6QXlLssF0YHSg8JlEhcfUDDwjg5k3ZZA=="
+# From cad2ascope's page. What theme.css itself loads, such as the fonts, is found by reading it.
+LOOK = ("theme.css", "mechanisms.js", "fonts/OFL-Lexend.txt", "fonts/OFL-Prompt.txt")
 LICENSES = """\
 This site contains:
 
@@ -59,6 +62,22 @@ def cad2ascope_site(work: Path, fs_wheel: Path | None) -> Path:
     return site
 
 
+def shared_look(static: Path) -> list[str]:
+    """The files of the shared look in cad2ascope's page folder: LOOK, and every file that their CSS loads."""
+    names = list(LOOK)
+    for name in names:  # grows while it runs
+        if not (static / name).is_file():
+            raise SystemExit(
+                f"The pinned cad2ascope has no {name}, which this page needs. Update LOOK here, or pin another version."
+            )
+        if name.endswith(".css"):
+            css = re.sub(r"/\*.*?\*/", "", (static / name).read_text(encoding="utf-8"), flags=re.S)
+            loads = re.findall(r"""(?:url\(\s*|@import\s+)["']?([^"'()\s;]+)["')]""", css)
+            here = Path(name).parent
+            names += [n for f in loads if ":" not in f and (n := (here / f).as_posix()) not in names]
+    return names
+
+
 def mujoco_files(dest: Path) -> None:
     if f'"mujoco=={MUJOCO}"' not in (ROOT / "pyproject.toml").read_text(encoding="utf-8"):
         raise SystemExit(
@@ -86,8 +105,12 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         ascope = cad2ascope_site(Path(tmp), fs_wheel)
         info = json.loads((ascope / "site-info.json").read_text(encoding="utf-8"))
+        look = shared_look(ascope / "static")  # before the old site goes, so a missing file leaves it alone
         shutil.rmtree(out, ignore_errors=True)
         shutil.copytree(ROOT / "web", out)
+        for name in look:
+            (out / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ascope / "static" / name, out / name)
         for name in ("wheels", "pyodide"):
             shutil.copytree(ascope / name, out / name)
         shutil.copy(ascope / info["sample"]["zip"], out / "sample.zip")

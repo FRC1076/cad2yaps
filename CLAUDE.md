@@ -7,5 +7,6 @@
 - `convert.py` must import without `mujoco`, which Pyodide does not have. The web page checks the robot with MuJoCo's web build instead.
 - Actuators take signal values. `tests/test_convert.py` checks this against its own kinematics, not the converter's.
 - `drive.py` has no window, gamepad or viewer, so tests can drive it. `drive_window.py` (pygame) and `drive_viewer.py` (MuJoCo) are separate processes because macOS gives windows only to a main thread.
+- `theme.css`, `mechanisms.js` and `fonts/` come from the pinned cad2ascope when the site is built. Don't add copies to `web/`; what only this page needs goes in `web/style.css`.
 - The published page is public. Put nothing in `web/` or the wheel that must stay private.
 - Before a pull request: `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`

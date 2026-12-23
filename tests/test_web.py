@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import os
@@ -155,14 +156,47 @@ def test_the_page_gets_what_the_cad_says_about_each_mechanism(tmp_path):
     assert found["still"] == ["battery door"]
 
 
+def _script(path: Path):
+    spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_the_page_has_everything_its_script_and_styles_use():
-    page = Path(__file__).parent.parent / "web"
+    root = Path(__file__).parent.parent
+    page = root / "web"
     html = (page / "index.html").read_text(encoding="utf-8")
     ids = set(re.findall(r'\$\("([a-z0-9-]+)"\)', (page / "app.js").read_text(encoding="utf-8")))
     assert not [i for i in ids if f'id="{i}"' not in html]
     files = re.findall(r'(?:src|href)="([\w./-]+\.(?:js|css|svg))"', html)
-    files += re.findall(r'url\("([^"]+)"\)', (page / "theme.css").read_text(encoding="utf-8"))
-    assert "theme.css" in files and not [f for f in files if not (page / f).is_file()]
+    # The build copies the shared look from the pinned cad2ascope, which is also the one installed here.
+    static = Path(importlib.util.find_spec("cad2ascope").origin).parent / "app_static"
+    look = _script(root / "scripts" / "build-web.py").shared_look(static)
+    assert {"theme.css", "mechanisms.js", "fonts/lexend-latin-300-normal.woff2"} <= set(look)
+    assert not [f for f in look if (page / f).exists()]  # no copies to keep the same by hand
+    assert not [f for f in files if f not in look and not (page / f).is_file()]
+
+
+def test_the_shared_look_follows_its_css_and_stops_at_a_missing_file(tmp_path):
+    build_web = _script(Path(__file__).parent.parent / "scripts" / "build-web.py")
+    (tmp_path / "fonts").mkdir()
+    for name in build_web.LOOK:
+        (tmp_path / name).write_text("", encoding="utf-8")
+    (tmp_path / "theme.css").write_text(
+        '/* @import "old.css"; */ @import url("tokens.css");\n@import \'more.css\' screen;\n'
+        "a { background: url(data:image/png;base64,AA==) }",
+        encoding="utf-8",
+    )
+    (tmp_path / "more.css").write_text("", encoding="utf-8")
+    (tmp_path / "tokens.css").write_text('@font-face { src: url("fonts/a.woff2") format("woff2"); }', encoding="utf-8")
+    with pytest.raises(SystemExit, match=r"no fonts/a\.woff2"):
+        build_web.shared_look(tmp_path)
+    (tmp_path / "fonts" / "a.woff2").write_bytes(b"")
+    assert set(build_web.shared_look(tmp_path)) == {*build_web.LOOK, "tokens.css", "more.css", "fonts/a.woff2"}
+    (tmp_path / "tokens.css").unlink()
+    with pytest.raises(SystemExit, match=r"no tokens\.css"):
+        build_web.shared_look(tmp_path)
 
 
 def test_an_uploaded_config_is_used():
