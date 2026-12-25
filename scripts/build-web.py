@@ -6,9 +6,11 @@ The site is web/, cad2yaps's own wheel, MuJoCo's web build, and four things from
 builds from the tag pinned in pyproject.toml: cad2ascope's wheels, its copy of Pyodide, a small sample robot, and the
 look that the cad2 tools share (theme.css, mechanisms.js and fonts/).
 
-Usage: uv run python scripts/build-web.py [--out _site] [--fs-wheel <fast_simplification...wasm32.whl>]
+Usage: uv run python scripts/build-web.py [--out _site] [--fs-wheel <fast_simplification...wasm32.whl>] [--fs-dir <folder>]
 
 Without --fs-wheel, cad2ascope's script compiles that wheel, which takes a few minutes and needs a C++ toolchain.
+With --fs-dir, it keeps the compiled wheel in that folder and uses it the next time. Empty the folder when the cad2ascope
+pin changes.
 """
 
 from __future__ import annotations
@@ -50,14 +52,17 @@ def run(*args: str | Path, cwd: Path = ROOT) -> str:
     return subprocess.run([str(a) for a in args], cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def cad2ascope_site(work: Path, fs_wheel: Path | None) -> Path:
+def cad2ascope_site(work: Path, fs_wheel: Path | None, fs_dir: Path | None) -> Path:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     (pin,) = [d for d in project["dependency-groups"]["dev"] if d.startswith("cad2ascope")]
     url, tag = re.fullmatch(r"cad2ascope @ git\+(https://.+)@(v[\d.]+)", pin).groups()
     source, site = work / "cad2ascope", work / "ascope-site"
     run("git", "clone", "--quiet", "--depth", "1", "--branch", tag, url, source)
+    if fs_wheel is None and fs_dir:
+        fs_wheel = next(fs_dir.glob("fast_simplification-*.whl"), None)
     if fs_wheel is None:
-        fs_wheel = Path(run("bash", "scripts/build-pyodide-wheel.sh", work / "fs", cwd=source).splitlines()[-1])
+        built = run("bash", "scripts/build-pyodide-wheel.sh", fs_dir or work / "fs", cwd=source)
+        fs_wheel = Path(built.splitlines()[-1])
     run("uv", "run", "--locked", "python", "scripts/build-web.py", "--fs-wheel", fs_wheel, "--out", site, cwd=source)
     return site
 
@@ -97,13 +102,14 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", type=Path, default=ROOT / "_site")
     ap.add_argument("--fs-wheel", type=Path, help="a fast-simplification wheel already compiled for this Pyodide")
+    ap.add_argument("--fs-dir", type=Path, help="a folder to keep the compiled wheel in, and to use it from")
     args = ap.parse_args()
     out, fs_wheel = args.out.resolve(), args.fs_wheel and args.fs_wheel.resolve()
     if out.exists() and not (out / "site-info.json").is_file():
         raise SystemExit(f"{out} exists and is not a site this script made. Choose another --out.")
 
     with tempfile.TemporaryDirectory() as tmp:
-        ascope = cad2ascope_site(Path(tmp), fs_wheel)
+        ascope = cad2ascope_site(Path(tmp), fs_wheel, args.fs_dir and args.fs_dir.resolve())
         info = json.loads((ascope / "site-info.json").read_text(encoding="utf-8"))
         look = shared_look(ascope / "static")  # before the old site goes, so a missing file leaves it alone
         shutil.rmtree(out, ignore_errors=True)
