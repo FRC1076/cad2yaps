@@ -23,8 +23,14 @@ jobs:
         with:
           node-version: 22
       - run: uv sync --locked --all-extras
+      # It depends only on the cad2ascope release that pyproject.toml pins.
+      - name: Cache the compiled fast-simplification wheel
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/fs
+          key: fs-wheel-${{ hashFiles('pyproject.toml') }}
       - name: Build the site
-        run: uv run --all-extras python scripts/build-web.py
+        run: uv run --all-extras python scripts/build-web.py --fs-dir "$RUNNER_TEMP/fs"
       - name: Compare it with desktop Python
         run: uv run --all-extras pytest -v tests/test_web.py
         env:
