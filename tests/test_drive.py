@@ -63,6 +63,37 @@ def test_turning_is_counterclockwise_and_stays_put(driver):
     assert np.hypot(*(driver.data.subtree_com[driver.robot][:2] - before)) < 0.3
 
 
+@pytest.fixture
+def tank(tmp_path):
+    convert(COUPLED, tmp_path, robot_mass=50)
+    d = Driver(tmp_path, tank=True)
+    hold(d, 0.5)
+    return d
+
+
+def test_a_tank_drives_the_way_it_points_whatever_the_camera_does(tank):
+    hold(tank, 0.12, turn=1)
+    hold(tank, 1)
+    heading = math.radians(tank.status()["heading_deg"])
+    assert 0.3 < heading < 1.5
+    hold(tank, 2, azimuth=90, forward=1)
+    way = DRIVE_SPEED * np.array([math.cos(heading), math.sin(heading)])
+    np.testing.assert_allclose(tank.data.qvel[:2], way, atol=0.15)
+
+
+def test_a_tank_does_not_move_sideways(tank):
+    hold(tank, 1, left=1)
+    np.testing.assert_allclose(tank.data.qvel[:2], 0, atol=0.02)
+
+
+def test_a_tank_stops_sliding_sideways_as_fast_as_its_tires_allow(tank):
+    tank.data.qvel[1] = 2.0
+    hold(tank, 0.1)
+    assert tank.data.qvel[1] == pytest.approx(2.0 - MAX_ACCELERATION * 0.1, rel=0.1)
+    hold(tank, 1)
+    assert tank.data.qvel[1] == pytest.approx(0, abs=0.02)
+
+
 def test_the_status_shows_the_turn(driver):
     hold(driver, 0.25, turn=1)
     status = driver.status()

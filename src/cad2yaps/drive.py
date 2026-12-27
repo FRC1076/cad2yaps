@@ -4,6 +4,8 @@
 
 The drivetrain is an ideal swerve: a force and a turning torque that chase the speed the driver asks for. The force
 acts at floor level under the robot's center of mass, as tires would, so hard driving with the arm up can tip it.
+
+A tank drive is just as ideal, but it only goes the way the robot points, and its tires resist sliding sideways.
 """
 
 from __future__ import annotations
@@ -36,8 +38,8 @@ UPRIGHT = 0.7  # cosine of the lean past which the wheels no longer push
 class Inputs:
     """What the driver is doing. The sticks and triggers are -1 to 1; the rest are true once per press."""
 
-    forward: float = 0.0  # + is away from the camera
-    left: float = 0.0
+    forward: float = 0.0  # + is away from the camera, or the way the robot points for a tank drive
+    left: float = 0.0  # a tank drive ignores it
     turn: float = 0.0  # + is counterclockwise seen from above
     mechanism: float = 0.0  # + is up
     next_mechanism: bool = False
@@ -63,8 +65,9 @@ def _load(folder: Path) -> mujoco.MjModel:
 
 
 class Driver:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, tank: bool = False):
         folder = Path(folder)
+        self.tank = tank
         try:
             self.signals = json.loads((folder / "signals.json").read_text(encoding="utf-8"))
             self.model = _load(folder)
@@ -150,10 +153,13 @@ class Driver:
         if d.xmat[self.robot][8] < UPRIGHT or not d.ncon:
             return  # tipped over or in the air, so the wheels have nothing to push on
         scale = SPEED_RANGES[self.speed_range][0]
-        stick = math.hypot(inp.forward, inp.left)
+        left = 0.0 if self.tank else inp.left
+        stick = math.hypot(inp.forward, left)
         k = deadband(stick) / stick * DRIVE_SPEED * scale if stick else 0.0
-        c, s = math.cos(azimuth), math.sin(azimuth)
-        want = k * np.array([c * inp.forward - s * inp.left, s * inp.forward + c * inp.left])
+        angle = self._heading() if self.tank else azimuth
+        c, s = math.cos(angle), math.sin(angle)
+        # A tank drive asks for no sideways speed, so the same push that drives it also stops a slide.
+        want = k * np.array([c * inp.forward - s * left, s * inp.forward + c * left])
         push = self.mass * (want - d.qvel[:2]) / CATCH_UP
         size, most = float(np.hypot(*push)), self.mass * MAX_ACCELERATION
         push *= min(1.0, most / size) if size else 0.0
@@ -174,13 +180,17 @@ class Driver:
         """How fast the robot turns about the vertical, in rad/s, counterclockwise seen from above."""
         return float(self.data.xmat[self.robot].reshape(3, 3)[2] @ self.data.qvel[3:6])
 
+    def _heading(self) -> float:
+        """The way the robot's front points, in radians, counterclockwise seen from above."""
+        ahead = self.data.xmat[self.robot].reshape(3, 3)[:, 0]
+        return math.atan2(ahead[1], ahead[0])
+
     def status(self) -> dict:
         d = self.data
-        ahead = d.xmat[self.robot].reshape(3, 3)[:, 0]  # the way the robot's front points
         out = {
             "speed_range": SPEED_RANGES[self.speed_range][1],
             "speed": float(np.hypot(*d.qvel[:2])),
-            "heading_deg": math.degrees(math.atan2(ahead[1], ahead[0])),
+            "heading_deg": math.degrees(self._heading()),
             "turning_deg": math.degrees(self._spin()),
             "tipped": bool(d.xmat[self.robot][8] < UPRIGHT),
             "mechanism": None,

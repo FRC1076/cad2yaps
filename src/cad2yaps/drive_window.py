@@ -32,11 +32,14 @@ CONTROLS = (
 )
 
 
-def viewer_command(folder: Path) -> list[str]:
+TANK_DRIVING = ("Drive (the way the robot points)", "Left stick", "W S")
+
+
+def viewer_command(folder: Path, tank: bool = False) -> list[str]:
     python = Path(sys.executable)
     if sys.platform == "darwin":
         python = python.with_name("mjpython")  # installed with mujoco; its viewer needs it on a Mac
-    return [str(python), "-m", "cad2yaps.drive_viewer", str(folder)]
+    return [str(python), "-m", "cad2yaps.drive_viewer", str(folder), *(["--tank"] if tank else [])]
 
 
 class Gamepad:
@@ -105,7 +108,7 @@ def read_keyboard(inp: Inputs, pressed: list[int]) -> None:
             inp.select = key - pg.K_1
 
 
-def draw(screen, font, status: dict | None, pad: str | None) -> None:
+def draw(screen, font, status: dict | None, pad: str | None, tank: bool = False) -> None:
     screen.fill((28, 30, 36))
     white, dim, good, warn = (232, 232, 236), (150, 153, 162), (120, 210, 130), (240, 190, 90)
 
@@ -128,7 +131,8 @@ def draw(screen, font, status: dict | None, pad: str | None) -> None:
             put(18, 72, f"Mechanism {m['number']} of {m['count']}: {m['name']} = {m['value']:.2f} {m['units']}")
         if status["tipped"]:
             put(18, 100, "The robot tipped over. Press B, or R on the keyboard, to stand it up.", warn)
-    for row, texts in enumerate((("", "Gamepad", "Keyboard"), *CONTROLS)):
+    controls = (TANK_DRIVING, *CONTROLS[1:]) if tank else CONTROLS
+    for row, texts in enumerate((("", "Gamepad", "Keyboard"), *controls)):
         for x, text in zip((18, 350, 510), texts, strict=True):
             put(x, 140 + 26 * row, text, dim if row == 0 or x == 18 else white)
     put(18, 364, "Close this window or press Esc to stop.", dim)
@@ -137,6 +141,7 @@ def draw(screen, font, status: dict | None, pad: str | None) -> None:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="cad2yaps-drive", description="Drive a converted robot in MuJoCo's viewer.")
     p.add_argument("folder", type=Path, help="the folder cad2yaps wrote robot.xml into")
+    p.add_argument("--tank", action="store_true", help="drive like a tank drive, such as the Kitbot, and not a swerve")
     a = p.parse_args(argv)
     if not (a.folder / "robot.xml").is_file():
         print(f"Error: {a.folder} has no robot.xml. Convert the robot with cad2yaps first.", file=sys.stderr)
@@ -150,7 +155,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     viewer = subprocess.Popen(
-        viewer_command(a.folder.resolve()), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8"
+        viewer_command(a.folder.resolve(), a.tank),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
     )
     status: list[dict | None] = [None]
 
@@ -180,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
                 viewer.stdin.flush()
             except OSError:
                 break  # the viewer was closed
-            draw(screen, font, status[0], pad.name)
+            draw(screen, font, status[0], pad.name, a.tank)
             pg.display.flip()
             clock.tick(60)
     except KeyboardInterrupt:
