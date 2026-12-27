@@ -7,7 +7,9 @@ from __future__ import annotations
 import io
 import json
 import math
+import shutil
 from collections import defaultdict
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -17,7 +19,7 @@ from test_convert import COUPLED, edited
 from cad2yaps.convert import ConvertError, convert
 from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs
 from cad2yaps.drive_viewer import Inbox
-from cad2yaps.drive_window import FONT, SIZE, Gamepad, corner, draw, main, read_keyboard
+from cad2yaps.drive_window import FONT, SIZE, Gamepad, corner, draw, main, read_keyboard, robot_folder
 
 
 @pytest.fixture
@@ -246,8 +248,33 @@ def test_no_press_is_lost_between_frames():
 def test_a_folder_without_a_robot_is_explained(tmp_path, capsys):
     assert main([str(tmp_path)]) == 1
     assert "Convert the robot with cad2yaps first" in capsys.readouterr().err
+    assert main([str(tmp_path / "missing.zip")]) == 1
+    assert "There is no" in capsys.readouterr().err
+    (tmp_path / "half.zip").write_bytes(b"PK, but not all of it")
+    assert main([str(tmp_path / "half.zip")]) == 1
+    assert "Download it again" in capsys.readouterr().err
     with pytest.raises(ConvertError, match="can't open the robot"):
         Driver(tmp_path)
+
+
+def test_a_robot_opens_from_its_zip_or_any_folder_around_it(tmp_path, monkeypatch):
+    downloads = tmp_path / "Downloads"
+    convert(COUPLED, downloads / "extracted" / "My_Robot", portable=True)
+    shutil.make_archive(str(downloads / "My_Robot-mujoco"), "zip", downloads / "extracted")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    for path in (
+        downloads / "My_Robot-mujoco.zip",
+        Path("~/Downloads/My_Robot-mujoco.zip"),  # as the web page writes it
+        downloads / "extracted" / "My_Robot",
+        downloads / "extracted",
+        downloads,  # Windows can unzip into a folder inside a folder
+    ):
+        with robot_folder(path) as folder:
+            assert Driver(folder).model.nu == 2
+    with robot_folder(downloads / "My_Robot-mujoco.zip") as folder:
+        pass
+    assert not folder.exists()  # it holds the team's CAD, so don't leave a copy behind
 
 
 @pytest.mark.parametrize("options", [{}, {"visual": True}, {"portable": True}])

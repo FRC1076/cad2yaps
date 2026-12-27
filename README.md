@@ -50,6 +50,12 @@ The sliders under **Control** move the mechanisms. Press **3** to show or hide t
 uv run --extra drive cad2yaps-drive out
 ```
 
+If you made the robot on the web page, you don't need this repo. With [uv](https://docs.astral.sh/uv/) installed, this drives the zip as you downloaded it. The page fills in the file's name for you:
+
+```bash
+uvx --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive "~/Downloads/My_Robot-mujoco.zip"
+```
+
 Convert the robot with `--visual` to see its own colors; without it, the robot is gray. The light and the checkered floor are there either way.
 
 It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. The control window stays on top, at the bottom right. A gamepad works with either window in front. The keyboard works while the control window is the active one, so click it again after you use the viewer.
