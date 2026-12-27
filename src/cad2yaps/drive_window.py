@@ -32,6 +32,7 @@ CONTROLS = (
 )
 
 
+SIZE = (720, 396)  # of the control window, in pixels
 TANK_DRIVING = ("Drive (the way the robot points)", "Left stick", "W S")
 
 
@@ -90,6 +91,11 @@ class Gamepad:
         for name in down - self.held:
             setattr(inp, name, True)
         self.held = down
+
+
+def corner(screen: tuple[int, int], size: tuple[int, int] = SIZE) -> tuple[int, int]:
+    """Where the control window goes: the bottom right of the screen, clear of a taskbar and mostly of the robot."""
+    return max(0, screen[0] - size[0] - 20), max(40, screen[1] - size[1] - 80)
 
 
 def read_keyboard(inp: Inputs, pressed: list[int]) -> None:
@@ -170,8 +176,9 @@ def main(argv: list[str] | None = None) -> int:
     threading.Thread(target=listen, daemon=True).start()
     try:
         pg.init()
-        screen = pg.display.set_mode((720, 396))
-        pg.display.set_caption("cad2yaps drive")
+        # The viewer opens later and is bigger, so without always_on_top it hides this window and its list of controls.
+        window = pg.Window("cad2yaps drive", SIZE, corner(pg.display.get_desktop_sizes()[0]), always_on_top=True)
+        screen, focused = window.get_surface(), False
         font, clock, pad = pg.font.Font(None, 23), pg.time.Clock(), Gamepad()
         while viewer.poll() is None:
             events = pg.event.get()
@@ -179,6 +186,9 @@ def main(argv: list[str] | None = None) -> int:
                 break
             if any(e.type in (pg.JOYDEVICEADDED, pg.JOYDEVICEREMOVED) for e in events):
                 pad.find()
+            if status[0] and not focused:  # the viewer just opened and took the keyboard; take it back
+                window.focus()
+                focused = True
             inp = Inputs()
             pad.read(inp)
             read_keyboard(inp, [e.key for e in events if e.type == pg.KEYDOWN])
@@ -190,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             except OSError:
                 break  # the viewer was closed
             draw(screen, font, status[0], pad.name, a.tank)
-            pg.display.flip()
+            window.flip()
             clock.tick(60)
     except KeyboardInterrupt:
         pass

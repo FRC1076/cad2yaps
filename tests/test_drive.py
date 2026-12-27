@@ -17,7 +17,7 @@ from test_convert import COUPLED, edited
 from cad2yaps.convert import ConvertError, convert
 from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs
 from cad2yaps.drive_viewer import Inbox
-from cad2yaps.drive_window import Gamepad, main, read_keyboard
+from cad2yaps.drive_window import SIZE, Gamepad, corner, main, read_keyboard
 
 
 @pytest.fixture
@@ -141,6 +141,14 @@ def test_keyboard_turns_with_either_pair_of_keys(monkeypatch):
         inp = Inputs()
         read_keyboard(inp, [])
         assert inp == Inputs(turn=way)
+
+
+@pytest.mark.parametrize("screen", [(1366, 768), (1920, 1080), (640, 360)])
+def test_the_control_window_starts_on_the_screen(screen):
+    x, y = corner(screen)
+    assert x >= 0 and y >= 40  # its title bar can always be reached
+    if screen[0] >= SIZE[0] and screen[1] >= SIZE[1] + 120:
+        assert x + SIZE[0] <= screen[0] and y + SIZE[1] <= screen[1]
 
 
 def test_speed_ranges_stop_at_both_ends(driver):
