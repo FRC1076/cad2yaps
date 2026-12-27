@@ -32,6 +32,8 @@ It writes:
 - `signals.json`: for each signal, its `actuator_id`, units, range and starting value.
 - `base.stl` and `component_N.stl`: simplified collision shapes.
 
+It also prints how many wheels it found and how far apart they are, from the parts of the chassis that touch the floor. Use that for `withTrackWidth` in [YAPS](#use-it-in-yaps). It is good to about a centimeter. If the number of wheels is wrong, something else in the CAD touches the floor, so measure the robot.
+
 To look at the robot in MuJoCo's viewer, convert it with `--visual`, then run:
 
 ```bash
