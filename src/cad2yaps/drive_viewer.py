@@ -53,7 +53,7 @@ class Inbox:
 
 def main() -> int:
     try:
-        driver = Driver(Path(sys.argv[1]))
+        driver = Driver(Path(sys.argv[1]), tank="--tank" in sys.argv[2:])
     except ConvertError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

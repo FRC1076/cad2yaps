@@ -1,11 +1,11 @@
 # cad2yaps
 
-Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https://github.com/HolyArtist31656/YAPS), an FRC robot simulator, with its mechanisms moving and its real mass.
+Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https://github.com/Yet-Another-Software-Suite/YAPS), an FRC robot simulator, with its mechanisms moving and its real mass.
 
 1. **[cad2ascope](https://github.com/FRC1076/cad2ascope)** reads the Onshape export. It finds the moving mechanisms, puts the robot in the WPILib frame, and adds up mass and inertia.
 2. **cad2yaps** (this repo) reads the folder cad2ascope made and writes a MuJoCo model.
 
-Status: **early.** YAPS v0.10.1 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Robot code can't run the mechanisms' motor controllers in YAPS yet.
+Status: **early.** YAPS 0.11.0 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Robot code can't run the mechanisms' motor controllers in YAPS yet.
 
 ## In the browser
 
@@ -52,15 +52,16 @@ Convert the robot with `--visual` to see its own colors; without it, the robot i
 
 It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. A gamepad works with either window in front. For the keyboard, click the control window first.
 
-- **Driving** follows the camera: pushing the stick drives away from you, even after you orbit the view.
+- **A tank drive,** such as the Kitbot's, needs `--tank` at the end of the command. The left stick then drives the way the robot points, whatever the camera shows. The robot can't drive sideways, and slides only a little in a hard turn.
+- **Driving** a swerve follows the camera: pushing the stick drives away from you, even after you orbit the view.
 - **Turning** is on the right stick, or hold X or Y. On the keyboard it is Q and E, or the Left and Right arrows. The control window shows the heading and turning speed.
 - **Mechanisms** move one at a time. All the `--velocity` signals are one pick, and they spin only while you hold a trigger.
-- **Physics** is real for weight and mechanisms, so a top-heavy robot can tip over. The drivetrain is an ideal swerve that speeds up at 6 m/s² to 4 m/s; it does not model your motors or tires.
+- **Physics** is real for weight and mechanisms, so a top-heavy robot can tip over. The drivetrain is an ideal swerve or tank drive that speeds up at 6 m/s² to 4 m/s; it does not model your motors or tires.
 - **If the robot leans,** something in the CAD sticks out below the wheels, such as a cube at the origin. Leave it out with `mesh.exclude_names` in the cad2ascope config.
 
 ## Use it in YAPS
 
-This describes YAPS [v0.10.1](https://github.com/HolyArtist31656/YAPS/tree/v0.10.1) and its `SimWorld` class. YAPS is still changing quickly, so names may differ in other versions. The example ran against v0.10.1 with this repo's test robot, which has a two-stage elevator and a wrist:
+This describes YAPS [0.11.0](https://github.com/Yet-Another-Software-Suite/YAPS/tree/4ba4df0) and its `SimWorld` class. YAPS is still changing quickly, so names may differ in other versions. The example ran against 0.11.0 with this repo's test robot, which has a two-stage elevator and a wrist:
 
 ```java
 RobotModel model = RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot");
@@ -74,12 +75,12 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
   for (int i = 0; i < 100; i++) {
     world.simIterate(); // 20 ms
   }
-  System.out.println(robot.getJointPosition("j_elevator_stage1")); // 0.145
+  System.out.println(robot.getJointPosition("j_elevator_stage1")); // 0.147
 }
 ```
 
-- **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. The mass comes from `robot.xml`, so `withMass` has no effect.
-- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 5 mm.
+- **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. YAPS has only four-wheel swerve. A tank drive that never steers its wheels slides sideways too easily there. The mass comes from `robot.xml`, so `withMass` has no effect.
+- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 3 mm.
 - **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.
 - **Robot code** can run the four drive modules in YAPS, but not a mechanism's motor controller yet. Until it can, move mechanisms with `setMotorCommand`.
 - **Works with** game pieces (`withGamePieceCount`), obstacles (`withObstacles`), and season fields made only of rigid walls, boxes and MuJoCo elements.
