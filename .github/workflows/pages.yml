@@ -1,4 +1,4 @@
-# Build the web page, check that it makes the same robot as desktop Python, and publish it to GitHub Pages.
+# Build the web page, check that it makes the same robot as desktop Python, and publish it to GitHub Pages and Cloudflare Pages.
 # On a pull request it stops after the check.
 name: Web page
 on:
@@ -39,6 +39,20 @@ jobs:
         if: github.event_name != 'pull_request'
         with:
           path: _site
+      # The main site: school networks that block github.io can open it. The project is made on the first run.
+      - name: Publish to Cloudflare Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "No Cloudflare secrets in this repo; skipping pages.dev."
+            exit 0
+          fi
+          # This fails when the project already exists. Any real problem also stops the next command.
+          npx --yes wrangler@4 pages project create cad2yaps --production-branch main || true
+          npx --yes wrangler@4 pages deploy _site --project-name cad2yaps --branch main --commit-dirty=true
   deploy:
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
