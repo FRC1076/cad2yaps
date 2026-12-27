@@ -314,3 +314,39 @@ def test_visual_shapes_change_only_the_looks(tmp_path):
         want = trimesh.load(folder / entry["file"], force="mesh").bounds
         np.testing.assert_allclose([points.min(0), points.max(0)] - data.body("robot").xpos, want, atol=1e-5)
     np.testing.assert_allclose(model.geom("base_visual_0").rgba, np.array([97, 73, 148, 255]) / 255, atol=0.01)
+
+
+def on_wheels(tmp_path, places) -> Path:
+    """The test robot on a plate with 6 in wheels at these x, y and heights."""
+    folder = edited(tmp_path, lambda m: None)
+    parts = [trimesh.creation.box((0.7, 0.6, 0.05), trimesh.transformations.translation_matrix((0, 0, 0.1)))]
+    for x, y, z in places:
+        wheel = trimesh.creation.cylinder(0.0762, 0.0254, sections=48)
+        wheel.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, (1, 0, 0)))
+        wheel.apply_translation((x, y, 0.0762 + z))
+        parts.append(wheel)
+    trimesh.Scene(parts).export(folder / "model.glb")
+    return folder
+
+
+def test_it_finds_the_wheels_of_a_tank_drive_with_a_lowered_middle(tmp_path, capsys):
+    places = [(x, y, 0.0 if x == 0 else 0.0018) for x in (0.22, 0, -0.22) for y in (0.275, -0.275)]
+    folder = on_wheels(tmp_path, places)
+    found = convert(folder, tmp_path / "out").wheels
+    np.testing.assert_allclose(sorted(found), sorted(p[:2] for p in places), atol=0.005)
+    assert main([str(folder), "-o", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert "Wheels: 6, about 0.55 m apart left to right and 0.44 m from front to back" in out
+    assert "withTrackWidth(Meters.of(0.55))" in out and "square" in out and "--tank" in out
+
+
+def test_four_wheels_are_not_called_a_tank_drive(tmp_path, capsys):
+    folder = on_wheels(tmp_path, [(x, y, 0) for x in (0.28, -0.28) for y in (0.28, -0.28)])
+    assert main([str(folder), "-o", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert "Wheels: 4" in out and "--tank" not in out and "square" not in out
+
+
+def test_a_robot_without_wheels_says_nothing_about_them(tmp_path, capsys):
+    assert main([str(COUPLED), "-o", str(tmp_path)]) == 0
+    assert "Wheels" not in capsys.readouterr().out

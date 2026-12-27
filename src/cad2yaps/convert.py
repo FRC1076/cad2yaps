@@ -31,6 +31,9 @@ RESPONSE = 40.0
 ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
 WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, so that nothing but our floor touches it
+WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit, like the outer wheels of a tank drive
+WHEEL_GAP = 0.06  # m, more than the two edges of one wheel are apart, less than two wheels
+MIN_WHEEL_LENGTH = 0.04  # m, how long a wheel is where WHEEL_HEIGHT cuts it; a corner or a bolt is shorter
 MIN_MASS = 0.001  # kg, the least a body may weigh, so that MuJoCo does not refuse a massless group
 
 
@@ -44,6 +47,7 @@ class Result:
     signals: list[dict]  # one per actuator, in actuator_id order
     mass_kg: float
     notes: list[str] = field(default_factory=list)
+    wheels: list[tuple[float, float]] = field(default_factory=list)  # x and y of each, in the robot frame
 
 
 @dataclass
@@ -200,6 +204,7 @@ def convert(
         add_scene(root)
     elements: list[ET.Element] = []
     lowest = math.inf
+    wheels: list[tuple[float, float]] = []
 
     for i, g in enumerate(groups):
         c = g.component
@@ -231,6 +236,7 @@ def convert(
             geom.set("group", "3")  # the viewer hides group 3 until asked
         if c is None:
             _keep_wheels_off_other_floors(asset, element, geom, mesh, bottom, meshes)
+            wheels = _wheels(mesh, bottom)
         else:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
             geom.set("contype", "0")
     elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
@@ -258,7 +264,7 @@ def convert(
         mujoco.MjModel.from_xml_string(xml, files)  # raises if MuJoCo rejects it
     (out / "robot.xml").write_text(xml, encoding="utf-8", newline="\n")
     (out / "signals.json").write_text(json.dumps(signals, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return Result(xml, signals, float(sum(max(g.mass, MIN_MASS) for g in groups)), notes)
+    return Result(xml, signals, float(sum(max(g.mass, MIN_MASS) for g in groups)), notes, wheels)
 
 
 def _joint(element: ET.Element, c: dict, notes: list[str]) -> None:
@@ -335,6 +341,32 @@ def _write_hull(mesh: trimesh.Trimesh, T0: np.ndarray, stl: Path) -> float | Non
     return bottom
 
 
+def _wheels(mesh: trimesh.Trimesh, bottom: float) -> list[tuple[float, float]]:
+    """Where the chassis stands on the floor, front to back and then left to right. Empty unless it looks like wheels.
+
+    The simplified shapes are good to about a centimeter, so this can't tell a wheel's radius or a lowered middle wheel.
+    """
+    cut = _cut(mesh, bottom + WHEEL_HEIGHT)
+    low = np.vstack([cut, mesh.vertices[mesh.vertices[:, 2] < bottom + WHEEL_HEIGHT]])
+    wheels = []
+    for group in trimesh.grouping.clusters(low[:, :2], WHEEL_GAP):
+        p = low[group]
+        most, least = p[:, :2].max(axis=0), p[:, :2].min(axis=0)
+        if p[:, 2].min() < bottom + WHEEL_CLEARANCE and np.hypot(*(most - least)) > MIN_WHEEL_LENGTH:
+            wheels.append(tuple(float(v) for v in (most + least) / 2))
+    left = sum(y > 0 for _, y in wheels)
+    return sorted(wheels, reverse=True) if len(wheels) >= 4 and 2 * left == len(wheels) else []
+
+
+def _cut(mesh: trimesh.Trimesh, height: float) -> np.ndarray:
+    """The points where the mesh's edges cross this height."""
+    v = mesh.vertices
+    low, high = v[mesh.edges[:, 0]], v[mesh.edges[:, 1]]  # every edge is listed in both directions
+    crossing = (low[:, 2] < height) & (high[:, 2] > height)
+    low, high = low[crossing], high[crossing]
+    return low + (high - low) * ((height - low[:, 2]) / (high[:, 2] - low[:, 2]))[:, None]
+
+
 def _keep_wheels_off_other_floors(
     asset: ET.Element, body: ET.Element, geom: ET.Element, mesh: trimesh.Trimesh, bottom: float, out: Path
 ) -> None:
@@ -344,11 +376,7 @@ def _keep_wheels_off_other_floors(
     chassis touches only our floor (contact bit 2), and a copy without the wheels touches everything else.
     """
     v, cut = mesh.vertices, bottom + WHEEL_HEIGHT
-    low, high = v[mesh.edges[:, 0]], v[mesh.edges[:, 1]]  # every edge is listed in both directions
-    crossing = (low[:, 2] < cut) & (high[:, 2] > cut)
-    low, high = low[crossing], high[crossing]
-    at_cut = low + (high - low) * ((cut - low[:, 2]) / (high[:, 2] - low[:, 2]))[:, None]
-    above = trimesh.Trimesh(np.vstack([v[v[:, 2] >= cut], at_cut]), process=False)
+    above = trimesh.Trimesh(np.vstack([v[v[:, 2] >= cut], _cut(mesh, cut)]), process=False)
     if _write_hull(above, np.eye(4), out / "base_above_wheels.stl") is None:
         return
     geom.set("contype", "2")

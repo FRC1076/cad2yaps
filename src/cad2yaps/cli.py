@@ -34,6 +34,17 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Wrote {a.out / 'robot.xml'}: {len(result.signals)} actuator(s), {result.mass_kg:.1f} kg.")
     for s in result.signals:
         print(f"  {s['actuator_id']}: {s['signal']} ({s['command']}, {s['units']})")
+    if result.wheels:
+        wide = sum(abs(y) for _, y in result.wheels) / len(result.wheels) * 2
+        long = max(x for x, _ in result.wheels) - min(x for x, _ in result.wheels)
+        print(
+            f"Wheels: {len(result.wheels)}, about {wide:.2f} m apart left to right and {long:.2f} m from front to back."
+        )
+        print(f"  In YAPS: .withTrackWidth(Meters.of({wide:.2f}))")
+        if abs(wide - long) > 0.02:
+            print("  YAPS puts its wheels in a square, so front to back won't match your robot.")
+        if len(result.wheels) > 4:
+            print("  More than four wheels is usually a tank drive. To drive it here: cad2yaps-drive --tank")
     return 0
 
 
