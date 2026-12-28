@@ -35,7 +35,7 @@ To open it
 1. Unzip this file first. The viewer can't open a robot that is still inside a zip.
 2. Open MuJoCo's viewer. Either:
    - download MuJoCo from https://github.com/google-deepmind/mujoco/releases and start it
-     (Windows: bin\\simulate.exe. Mac: the MuJoCo app), or
+     (Windows: bin\\simulate.exe. Mac: the MuJoCo app. Linux: bin/simulate), or
    - with uv installed, run: uv run --with mujoco python -m mujoco.viewer
 3. Drag robot.xml onto the viewer's window. Keep the meshes folder next to robot.xml.
 
