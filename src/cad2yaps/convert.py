@@ -290,6 +290,9 @@ def add_scene(root: ET.Element) -> None:
     look = ET.SubElement(root, "visual")
     ET.SubElement(look, "headlight", ambient="0.4 0.4 0.4", diffuse="0.5 0.5 0.5", specular="0 0 0")
     ET.SubElement(look, "global", offwidth="1920", offheight="1080")
+    # Shadows reach 40 m from the light, which covers the floor. MuJoCo's usual 4 m leaves a robot without a shadow once
+    # it drives away, and on Linux the floor near that edge is speckled.
+    ET.SubElement(look, "map", shadowclip="10")
     ET.SubElement(world, "light", pos="2 -2 5", dir="-0.4 0.4 -1", directional="true", diffuse="0.5 0.5 0.5")
     sky = {"type": "skybox", "builtin": "gradient", "rgb1": "0.75 0.83 0.92", "rgb2": "0.95 0.97 1"}
     ET.SubElement(asset, "texture", sky | {"width": "256", "height": "1536"})

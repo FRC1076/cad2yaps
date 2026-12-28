@@ -290,6 +290,8 @@ def test_every_robot_gets_a_light_and_a_checkered_floor(tmp_path, options):
     model = Driver(tmp_path).model
     assert model.nlight == 1
     assert model.mat_texid[model.geom("floor").matid[0]].max() >= 0
+    across, along, _ = model.geom("floor").size
+    assert model.vis.map.shadowclip * model.stat.extent > math.hypot(across, along) + 5  # shadows on the whole floor
     assert (tmp_path / "robot.xml").read_bytes() == before  # YAPS reads this file
 
 
