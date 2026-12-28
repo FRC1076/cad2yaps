@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026, The Pioneer Robotics Developers
-"""``cad2yaps-drive <folder>``: the control window, which reads the gamepad and keyboard. Needs the ``drive`` extra."""
+"""``cad2yaps-drive <robot>``: the control window, which reads the gamepad and keyboard. Needs the ``drive`` extra."""
 
 from __future__ import annotations
 
@@ -9,10 +9,15 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import threading
+import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
+from cad2yaps.convert import ConvertError
 from cad2yaps.drive import Inputs
 
 # Before pygame starts: keep reading the gamepad while the viewer's window is in front.
@@ -35,6 +40,36 @@ TANK_DRIVING = ("Drive the way it points", "Left stick", "W S")
 SIZE = (480, 420)  # of the control window. Narrow, because the robot is in the middle of the screen, behind it
 FONT = 20
 COLUMNS = (16, 198, 338)
+
+
+@contextmanager
+def robot_folder(path: Path) -> Iterator[Path]:
+    """The folder with robot.xml in it. ``path`` is that folder, one around it, or the zip from the web page."""
+    path = path.expanduser()  # Windows shells pass ~ on as it is
+    if not path.exists():
+        raise ConvertError(f"There is no {path}. Check the name, and which folder the file is in.")
+    with tempfile.TemporaryDirectory(prefix="cad2yaps-drive-") as unzipped:
+        folder = path
+        if path.is_file():
+            try:
+                with zipfile.ZipFile(path) as z:
+                    z.extractall(unzipped)
+            except (zipfile.BadZipFile, NotImplementedError, RuntimeError):
+                raise ConvertError(f"{path} is not a zip that cad2yaps can read. Download it again.") from None
+            folder = Path(unzipped)
+        # The web page's zip holds one folder, and unzipping can put another one around it.
+        for pattern in ("robot.xml", "*/robot.xml", "*/*/robot.xml"):
+            robots = sorted(x.parent for x in folder.glob(pattern))
+            if robots:
+                break
+        if not robots:
+            raise ConvertError(
+                f"{path} has no robot.xml. Convert the robot with cad2yaps first, on the web page or with the command."
+            )
+        if len(robots) > 1:
+            names = ", ".join(str(r.relative_to(folder)) for r in robots)
+            raise ConvertError(f"{path} has more than one robot: {names}. Pass the folder of the one to drive.")
+        yield robots[0]
 
 
 def viewer_command(folder: Path, tank: bool = False) -> list[str]:
@@ -152,22 +187,26 @@ def draw(screen, font, status: dict | None, pad: str | None, tank: bool = False,
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="cad2yaps-drive", description="Drive a converted robot in MuJoCo's viewer.")
-    p.add_argument("folder", type=Path, help="the folder cad2yaps wrote robot.xml into")
+    p.add_argument("robot", type=Path, help="the zip from the cad2yaps web page, or the folder with robot.xml in it")
     p.add_argument("--tank", action="store_true", help="drive like a tank drive, such as the Kitbot, and not a swerve")
     a = p.parse_args(argv)
-    if not (a.folder / "robot.xml").is_file():
-        print(f"Error: {a.folder} has no robot.xml. Convert the robot with cad2yaps first.", file=sys.stderr)
+    try:
+        with robot_folder(a.robot) as folder:
+            return drive(folder, a.tank)
+    except ConvertError as e:
+        print(f"Error: {e}", file=sys.stderr)
         return 1
+
+
+def drive(folder: Path, tank: bool) -> int:
     try:
         import pygame as pg
     except ImportError:
-        print(
-            "Error: driving needs the drive extra. Run: uv run --extra drive cad2yaps-drive <folder>", file=sys.stderr
-        )
+        print("Error: driving needs the drive extra. Run: uv run --extra drive cad2yaps-drive <robot>", file=sys.stderr)
         return 1
 
     viewer = subprocess.Popen(
-        viewer_command(a.folder.resolve(), a.tank),
+        viewer_command(folder.resolve(), tank),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
@@ -205,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
                 viewer.stdin.flush()
             except OSError:
                 break  # the viewer was closed
-            draw(screen, font, status[0], pad.name, a.tank, window.focused)
+            draw(screen, font, status[0], pad.name, tank, window.focused)
             window.flip()
             clock.tick(60)
     except KeyboardInterrupt:

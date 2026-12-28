@@ -27,6 +27,7 @@ ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # fixed, so the same robot always zips to the 
 SPINS = ("*wheel*", "*roller*", "*spindexer*")  # names that usually mean a part that spins freely
 SPIN_NOT = ("*pivot*", "*arm*", "*hood*", "*turret*", "*deploy*")
 
+DRIVE = 'uvx --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive'
 README = """\
 {name}: a MuJoCo robot made from an Onshape export by cad2yaps {version}.
 
@@ -38,7 +39,14 @@ To open it
    - with uv installed, run: uv run --with mujoco python -m mujoco.viewer
 3. Drag robot.xml onto the viewer's window. Keep the meshes folder next to robot.xml.
 
-The sliders under Control move the mechanisms. Press 3 to show or hide the collision shapes, and 2 for the CAD shapes.
+To drive it, with a gamepad or the keyboard
+1. Install uv, once per computer: https://docs.astral.sh/uv/getting-started/installation/
+2. In a terminal, run this. It is one line, and it reads the zip, so nothing needs to be unzipped:
+   {drive} "~/Downloads/{file}"
+   If the zip is somewhere else, change the part in the last quotes. For a tank drive, such as the Kitbot's, add --tank.
+   The first run needs the internet. To drive without it later, put --offline right after uvx.
+
+In MuJoCo's viewer, the sliders under Control move the mechanisms. Press 3 to show or hide the collision shapes, and 2 for the CAD shapes.
 
 What is in here
 - robot.xml: the robot, {mass:.1f} kg ({pounds:.0f} lb), on a flat floor
@@ -47,7 +55,8 @@ What is in here
 - advantagescope.yaml: the settings used, which you can edit and use again on the page
 - report.md: cad2ascope's report on the export
 
-Motor strength is a placeholder: every mechanism follows its slider about equally fast. The robot has no drivetrain here.
+Motor strength is a placeholder: every mechanism follows its slider about equally fast. robot.xml has no drivetrain:
+cad2yaps-drive adds a simple one that pushes the robot around.
 This file holds your team's CAD, so share it only with people who may see it.
 """
 
@@ -167,7 +176,12 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         shutil.copy(ascope / "report.md", robot / "report.md")
         _name = re.sub(r"[^A-Za-z0-9_-]+", "_", ascope.name.removeprefix("Robot_")).strip("_") or "robot"
         readme = README.format(
-            name=manifest["robot"]["name"], version=__version__, mass=result.mass_kg, pounds=result.mass_kg / 0.45359237
+            name=manifest["robot"]["name"],
+            version=__version__,
+            mass=result.mass_kg,
+            pounds=result.mass_kg / 0.45359237,
+            drive=DRIVE,
+            file=f"{_name}-mujoco.zip",
         )
         (robot / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
         stage("Drawing a picture of it")
@@ -180,6 +194,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
                 "notes": moved + result.notes,
                 "picture": str(WORK / "picture.png"),
                 "folder": str(robot),
+                "drive": f'{DRIVE} "~/Downloads/{_name}-mujoco.zip"',
             }
         )
     except BaseException as e:  # noqa: BLE001

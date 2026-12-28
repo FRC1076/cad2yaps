@@ -132,6 +132,17 @@
             <li>Drag <code>robot.xml</code> onto the viewer's window. The sliders under <b>Control</b> move the mechanisms.</li>
           </ol>
         </div>
+        <div class="words">
+          <h2>Drive it</h2>
+          <ol class="steps">
+            <li>Install <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noopener">uv</a>, once per computer.</li>
+            <li>Run this in a terminal. It reads the zip you downloaded, so you don't have to unzip it.
+              <code class="command" id="drive" tabindex="0"></code>
+              <button type="button" id="copy-drive">Copy</button></li>
+            <li>Drive with a gamepad or the keyboard. The small window lists the controls.</li>
+          </ol>
+          <p>If the zip isn't in your Downloads folder, change the part in the last quotes. For a tank drive, such as the Kitbot's, add <code>--tank</code> at the end. The first run needs the internet. To drive without it later, put <code>--offline</code> right after <code>uvx</code>.</p>
+        </div>
         <div class="words" id="sliders">
           <h2>The sliders you'll see</h2>
           <div class="table"><table>

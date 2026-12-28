@@ -56,6 +56,8 @@ def test_the_zip_opens_wherever_it_is_unzipped(tmp_path):
     assert str(tmp_path) not in (robot / "robot.xml").read_text(encoding="utf-8")
     assert "origin_cube*" in yaml.safe_load((robot / "advantagescope.yaml").read_text())["mesh"]["exclude_names"]
     Driver(robot)  # cad2yaps-drive opens it too
+    assert job["drive"].endswith(f'cad2yaps-drive "~/Downloads/{name}"')
+    assert job["drive"] in (robot / "README.txt").read_text(encoding="utf-8")
     assert web.download() == (name, data)
 
 
