@@ -2,7 +2,7 @@
 /* Copyright (c) 2026, The Pioneer Robotics Developers */
 /* What only cad2yaps needs. The shared look is in theme.css. */
 
-/* The scale's readout, under the drawing on the cover and under the finished robot */
+/* The robot's weight, under its picture */
 .readout {
   display: block; width: fit-content; min-width: 190px; margin: -12px auto 0; padding: 8px 24px; position: relative;
   background: var(--dark-ink); color: #ffffff; font: 600 34px / 1.2 var(--display); text-align: center;

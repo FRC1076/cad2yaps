@@ -85,7 +85,6 @@ function startOver() {
   for (const [id, value] of Object.entries(settled || {})) {
     if ($(id).value === value) $(id).value = $(id).defaultValue;
   }
-  readout();
 }
 
 async function lookAtExport(box) {
@@ -224,13 +223,6 @@ $("back").onclick = () => {
   show("result");
   $("result-title").focus({ preventScroll: true });
 };
-
-function readout() {
-  const mass = $("mass").value.trim();
-  $("readout").textContent = Number(mass) > 0 ? `${mass} ${$("mass-unit").selectedOptions[0].textContent}` : "CAD weight";
-}
-$("mass").oninput = $("mass-unit").onchange = readout;
-readout(); // a reload can keep the number
 
 function choose(file) {
   exportFile = file;
