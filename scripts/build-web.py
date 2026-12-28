@@ -83,6 +83,19 @@ def shared_look(static: Path) -> list[str]:
     return names
 
 
+def add_version(site: Path, version: str) -> None:
+    """Add ?v=<version> where the page's own files name each other, so a browser never mixes files of two versions.
+
+    GitHub Pages lets browsers keep each file for 10 minutes. The worker checks its other downloads for changes.
+    """
+    pages = [f for f in site.iterdir() if f.suffix in (".html", ".js", ".css")]
+    names = "|".join(re.escape(f.name) for f in site.iterdir() if f.suffix in (".js", ".css", ".svg"))
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        text = re.sub(rf"""(["'](?:\./)?(?:{names}))(["'])""", rf"\1?v={version}\2", text)
+        page.write_text(text, encoding="utf-8")
+
+
 def mujoco_files(dest: Path) -> None:
     if f'"mujoco=={MUJOCO}"' not in (ROOT / "pyproject.toml").read_text(encoding="utf-8"):
         raise SystemExit(
@@ -120,6 +133,8 @@ def main() -> None:
         for name in ("wheels", "pyodide"):
             shutil.copytree(ascope / name, out / name)
         shutil.copy(ascope / info["sample"]["zip"], out / "sample.zip")
+    commit = run("git", "rev-parse", "--short", "HEAD")
+    add_version(out, commit)
     mujoco_files(out / "mujoco")
     run("uv", "build", "--quiet", "--wheel", "--out-dir", out / "wheels")
     (wheel,) = (out / "wheels").glob("cad2yaps-*.whl")
@@ -127,7 +142,7 @@ def main() -> None:
     (out / "licenses.txt").write_text(LICENSES + (ROOT / "LICENSE").read_text(encoding="utf-8"), encoding="utf-8")
     site_info = {
         "cad2yaps": wheel.name.split("-")[1],
-        "commit": run("git", "rev-parse", "--short", "HEAD"),
+        "commit": commit,
         "cad2ascope": info["cad2ascope"],
         "mujoco": MUJOCO,
         "pyodide_packages": info["pyodide_packages"],
