@@ -22,17 +22,19 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 BUTTON_TURN = 0.5  # how hard X, Y and the keys turn, as a share of full stick, which is a whole turn a second
 
 CONTROLS = (
-    ("Drive (away from the camera is forward)", "Left stick", "W A S D"),
-    ("Turn left or right", "Right stick, or X / Y", "Q E, or Left / Right"),
+    ("Drive away from camera", "Left stick", "W A S D"),
+    ("Turn left or right", "Right stick or X / Y", "Q E or Left / Right"),
     ("Pick a mechanism", "Bumpers", "1 to 9"),
-    ("Move it down or up, or spin rollers", "Triggers", "Down / Up"),
-    ("Mechanisms back to where they started", "A", "Z"),
-    ("Robot back to its start, upright", "B", "R"),
+    ("Move it, or spin rollers", "Triggers", "Down / Up"),
+    ("Reset the mechanisms", "A", "Z"),
+    ("Reset the robot, upright", "B", "R"),
     ("Slower or faster", "D-pad left / right", "- and ="),
 )
+TANK_DRIVING = ("Drive the way it points", "Left stick", "W S")
 
-
-TANK_DRIVING = ("Drive (the way the robot points)", "Left stick", "W S")
+SIZE = (480, 420)  # of the control window. Narrow, because the robot is in the middle of the screen, behind it
+FONT = 20
+COLUMNS = (16, 198, 338)
 
 
 def viewer_command(folder: Path, tank: bool = False) -> list[str]:
@@ -92,6 +94,11 @@ class Gamepad:
         self.held = down
 
 
+def corner(screen: tuple[int, int], size: tuple[int, int] = SIZE) -> tuple[int, int]:
+    """Where the control window goes: the bottom right of the screen, clear of a taskbar and of the robot in the middle."""
+    return max(0, screen[0] - size[0] - 20), max(40, screen[1] - size[1] - 80)
+
+
 def read_keyboard(inp: Inputs, pressed: list[int]) -> None:
     import pygame as pg
 
@@ -108,34 +115,39 @@ def read_keyboard(inp: Inputs, pressed: list[int]) -> None:
             inp.select = key - pg.K_1
 
 
-def draw(screen, font, status: dict | None, pad: str | None, tank: bool = False) -> None:
+def draw(screen, font, status: dict | None, pad: str | None, tank: bool = False, focused: bool = False) -> None:
     screen.fill((28, 30, 36))
     white, dim, good, warn = (232, 232, 236), (150, 153, 162), (120, 210, 130), (240, 190, 90)
 
     def put(x: int, y: int, text: str, color=white) -> None:
         screen.blit(font.render(text, True, color), (x, y))
 
+    left, middle, _ = COLUMNS
     if pad:
-        put(18, 16, f"Gamepad: {pad}", good)
+        put(left, 14, f"Gamepad: {pad}", good)
+    elif focused:
+        put(left, 14, "No gamepad found. Connect one, or use the keyboard.", good)
     else:
-        put(18, 16, "No gamepad found. Connect one, or click this window and use the keyboard.", warn)
+        put(left, 14, "No gamepad found. To use the keyboard, click this window.", warn)
     if status is None:
-        put(18, 44, "Opening the MuJoCo viewer...", dim)
+        put(left, 42, "Opening the MuJoCo viewer...", dim)
     else:
         # "+ 0" after rounding, so a robot at rest never shows -0
         heading, turning = (round(status[k]) + 0 for k in ("heading_deg", "turning_deg"))
-        put(18, 44, f"Speed range: {status['speed_range']}     Now: {status['speed']:.1f} m/s")
-        put(350, 44, f"Heading: {heading}°     Turning: {turning}°/s")
+        put(left, 42, f"Speed: {status['speed']:.1f} m/s")
+        put(middle, 42, f"Speed range: {status['speed_range']}")
+        put(left, 66, f"Heading: {heading}°")
+        put(middle, 66, f"Turning: {turning}°/s")
         m = status["mechanism"]
         if m:
-            put(18, 72, f"Mechanism {m['number']} of {m['count']}: {m['name']} = {m['value']:.2f} {m['units']}")
+            put(left, 90, f"Mechanism {m['number']} of {m['count']}: {m['name']} = {m['value']:.2f} {m['units']}")
         if status["tipped"]:
-            put(18, 100, "The robot tipped over. Press B, or R on the keyboard, to stand it up.", warn)
+            put(left, 118, "The robot tipped over. Press B, or R on the keyboard.", warn)
     controls = (TANK_DRIVING, *CONTROLS[1:]) if tank else CONTROLS
     for row, texts in enumerate((("", "Gamepad", "Keyboard"), *controls)):
-        for x, text in zip((18, 350, 510), texts, strict=True):
-            put(x, 140 + 26 * row, text, dim if row == 0 or x == 18 else white)
-    put(18, 364, "Close this window or press Esc to stop.", dim)
+        for x, text in zip(COLUMNS, texts, strict=True):
+            put(x, 154 + 27 * row, text, dim if row == 0 or x == left else white)
+    put(left, 386, "Close this window or press Esc to stop.", dim)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,15 +182,19 @@ def main(argv: list[str] | None = None) -> int:
     threading.Thread(target=listen, daemon=True).start()
     try:
         pg.init()
-        screen = pg.display.set_mode((720, 396))
-        pg.display.set_caption("cad2yaps drive")
-        font, clock, pad = pg.font.Font(None, 23), pg.time.Clock(), Gamepad()
+        # The viewer opens later and is bigger, so without always_on_top it hides this window and its list of controls.
+        window = pg.Window("cad2yaps drive", SIZE, corner(pg.display.get_desktop_sizes()[0]), always_on_top=True)
+        screen, focused = window.get_surface(), False
+        font, clock, pad = pg.font.Font(None, FONT), pg.time.Clock(), Gamepad()
         while viewer.poll() is None:
             events = pg.event.get()
             if any(e.type == pg.QUIT or (e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE) for e in events):
                 break
             if any(e.type in (pg.JOYDEVICEADDED, pg.JOYDEVICEREMOVED) for e in events):
                 pad.find()
+            if status[0] and not focused:  # the viewer just opened and took the keyboard; take it back
+                window.focus()
+                focused = True
             inp = Inputs()
             pad.read(inp)
             read_keyboard(inp, [e.key for e in events if e.type == pg.KEYDOWN])
@@ -189,8 +205,8 @@ def main(argv: list[str] | None = None) -> int:
                 viewer.stdin.flush()
             except OSError:
                 break  # the viewer was closed
-            draw(screen, font, status[0], pad.name, a.tank)
-            pg.display.flip()
+            draw(screen, font, status[0], pad.name, a.tank, window.focused)
+            window.flip()
             clock.tick(60)
     except KeyboardInterrupt:
         pass

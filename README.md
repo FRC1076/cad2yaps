@@ -52,7 +52,7 @@ uv run --extra drive cad2yaps-drive out
 
 Convert the robot with `--visual` to see its own colors; without it, the robot is gray. The light and the checkered floor are there either way.
 
-It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. A gamepad works with either window in front. For the keyboard, click the control window first.
+It opens the viewer and a small control window that lists the controls, which match `cad2ascope drive` with a few more ways to turn. The control window stays on top, at the bottom right. A gamepad works with either window in front. The keyboard works while the control window is the active one, so click it again after you use the viewer.
 
 - **A tank drive,** such as the Kitbot's, needs `--tank` at the end of the command. The left stick then drives the way the robot points, whatever the camera shows. The robot can't drive sideways, and slides only a little in a hard turn.
 - **Driving** a swerve follows the camera: pushing the stick drives away from you, even after you orbit the view.
