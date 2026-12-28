@@ -1,0 +1,4 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- Copyright (c) 2026, The Pioneer Robotics Developers -->
+<!-- The page's icon in browser tabs. Placeholder art, drawn by a program. A student's drawing can replace this file; nothing else has to change. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#ff9a7f"/><path fill="#33235a" d="M2 26h28v4H2z"/><path fill="none" d="M3 9c6 0 8 7 9 15 1-7 4-11 8-12" stroke="#fff" stroke-width="3"/><circle cx="23" cy="10" r="6" fill="#33235a"/></svg>
