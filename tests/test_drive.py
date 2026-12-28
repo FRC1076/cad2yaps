@@ -272,6 +272,12 @@ def test_a_robot_opens_from_its_zip_or_any_folder_around_it(tmp_path, monkeypatc
     ):
         with robot_folder(path) as folder:
             assert Driver(folder).model.nu == 2
+    convert(COUPLED, downloads / "extracted" / "Old_Robot", portable=True)
+    with (
+        pytest.raises(ConvertError, match="more than one robot: My_Robot, Old_Robot"),
+        robot_folder(downloads / "extracted"),
+    ):
+        pass
     with robot_folder(downloads / "My_Robot-mujoco.zip") as folder:
         pass
     assert not folder.exists()  # it holds the team's CAD, so don't leave a copy behind

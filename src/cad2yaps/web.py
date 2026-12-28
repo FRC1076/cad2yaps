@@ -44,6 +44,7 @@ To drive it, with a gamepad or the keyboard
 2. In a terminal, run this. It is one line, and it reads the zip, so nothing needs to be unzipped:
    {drive} "~/Downloads/{file}"
    If the zip is somewhere else, change the part in the last quotes. For a tank drive, such as the Kitbot's, add --tank.
+   The first run needs the internet. To drive without it later, put --offline right after uvx.
 
 In MuJoCo's viewer, the sliders under Control move the mechanisms. Press 3 to show or hide the collision shapes, and 2 for the CAD shapes.
 

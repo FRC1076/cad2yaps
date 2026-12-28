@@ -58,13 +58,18 @@ def robot_folder(path: Path) -> Iterator[Path]:
                 raise ConvertError(f"{path} is not a zip that cad2yaps can read. Download it again.") from None
             folder = Path(unzipped)
         # The web page's zip holds one folder, and unzipping can put another one around it.
-        found = [folder, *sorted(folder.glob("*/")), *sorted(folder.glob("*/*/"))]
-        robot = next((f for f in found if (f / "robot.xml").is_file()), None)
-        if robot is None:
+        for pattern in ("robot.xml", "*/robot.xml", "*/*/robot.xml"):
+            robots = sorted(x.parent for x in folder.glob(pattern))
+            if robots:
+                break
+        if not robots:
             raise ConvertError(
                 f"{path} has no robot.xml. Convert the robot with cad2yaps first, on the web page or with the command."
             )
-        yield robot
+        if len(robots) > 1:
+            names = ", ".join(str(r.relative_to(folder)) for r in robots)
+            raise ConvertError(f"{path} has more than one robot: {names}. Pass the folder of the one to drive.")
+        yield robots[0]
 
 
 def viewer_command(folder: Path, tank: bool = False) -> list[str]:
