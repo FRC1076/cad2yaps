@@ -17,7 +17,7 @@ from test_convert import COUPLED, edited
 from cad2yaps.convert import ConvertError, convert
 from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs
 from cad2yaps.drive_viewer import Inbox
-from cad2yaps.drive_window import SIZE, Gamepad, corner, main, read_keyboard
+from cad2yaps.drive_window import FONT, SIZE, Gamepad, corner, draw, main, read_keyboard
 
 
 @pytest.fixture
@@ -143,12 +143,38 @@ def test_keyboard_turns_with_either_pair_of_keys(monkeypatch):
         assert inp == Inputs(turn=way)
 
 
-@pytest.mark.parametrize("screen", [(1366, 768), (1920, 1080), (640, 360)])
-def test_the_control_window_starts_on_the_screen(screen):
+@pytest.mark.parametrize("screen", [(1280, 720), (1366, 768), (1470, 956), (1920, 1080)])
+def test_the_control_window_leaves_the_robot_in_view(screen):
     x, y = corner(screen)
-    assert x >= 0 and y >= 40  # its title bar can always be reached
-    if screen[0] >= SIZE[0] and screen[1] >= SIZE[1] + 120:
-        assert x + SIZE[0] <= screen[0] and y + SIZE[1] <= screen[1]
+    assert x >= 0.6 * screen[0]  # the viewer opens in the middle, and the robot is in the middle of that
+    assert y >= 40  # its title bar can be reached
+    assert x + SIZE[0] <= screen[0] and y + SIZE[1] <= screen[1]
+
+
+def test_the_control_window_stays_on_a_tiny_screen():
+    assert corner((400, 300)) == (0, 40)
+
+
+@pytest.mark.parametrize("tank", [False, True])
+@pytest.mark.parametrize("focused", [False, True])
+def test_every_text_fits_in_the_control_window(tank, focused):
+    pg = pytest.importorskip("pygame")
+    pg.font.init()
+    font, spots = pg.font.Font(None, FONT), []
+
+    class Screen:
+        def fill(self, color): ...
+
+        def blit(self, text, at):
+            spots.append(pg.Rect(at, text.get_size()))
+
+    mechanism = {"number": 10, "count": 12, "name": "climber_left_winch_position", "value": -12.34, "units": "rad"}
+    status = {"heading_deg": -179, "turning_deg": -360, "speed": 4.0, "speed_range": "Full", "tipped": True}
+    draw(Screen(), font, status | {"mechanism": mechanism}, None, tank, focused)
+    window = pg.Rect((0, 0), SIZE)
+    for i, spot in enumerate(spots):
+        assert window.contains(spot)
+        assert spot.inflate(16, 0).collidelist(spots[:i]) == -1  # with a gap between columns
 
 
 def test_speed_ranges_stop_at_both_ends(driver):
