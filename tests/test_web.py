@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
@@ -199,6 +200,27 @@ def test_the_shared_look_follows_its_css_and_stops_at_a_missing_file(tmp_path):
     (tmp_path / "tokens.css").unlink()
     with pytest.raises(SystemExit, match=r"no tokens\.css"):
         build_web.shared_look(tmp_path)
+
+
+def test_the_pages_own_files_are_loaded_by_version(tmp_path):
+    root = Path(__file__).parent.parent
+    build_web = _script(root / "scripts" / "build-web.py")
+    static = Path(importlib.util.find_spec("cad2ascope").origin).parent / "app_static"
+    shutil.copytree(root / "web", tmp_path, dirs_exist_ok=True)
+    for name in build_web.shared_look(static):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        shutil.copy(static / name, tmp_path / name)
+    build_web.add_version(tmp_path, "abc1234")
+    text = {f.name: f.read_text(encoding="utf-8") for f in tmp_path.iterdir() if f.is_file()}
+    for page, names in {
+        "index.html": ("theme.css", "style.css", "cover.svg", "mechanisms.js", "app.js"),
+        "app.js": ("worker.js",),
+        "worker.js": ("./robot-check.js",),
+        "theme.css": ("tokens.css",),
+    }.items():
+        for name in names:
+            assert f'"{name}?v=abc1234"' in text[page]
+            assert f'"{name}"' not in text[page]
 
 
 def test_an_uploaded_config_is_used():

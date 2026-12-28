@@ -245,7 +245,7 @@ function choose(file) {
 $("zip-file").onchange = (e) => choose(e.target.files[0] || null);
 $("sample").onclick = async () => {
   try {
-    const r = await fetch("sample.zip");
+    const r = await fetch("sample.zip", { cache: "no-cache" });
     if (!r.ok) throw new Error("The sample robot could not be downloaded. Check the network, then try again.");
     $("zip-file").value = "";
     choose(new File([await r.blob()], "sample.zip"));
@@ -267,7 +267,7 @@ $("config-clear").onclick = () => {
 };
 $("build").onclick = build;
 
-fetch("site-info.json").then((r) => r.json()).then((info) => {
+fetch("site-info.json", { cache: "no-cache" }).then((r) => r.json()).then((info) => {
   $("version").textContent = `cad2yaps ${info.cad2yaps} (${info.commit}).`;
 }).catch(() => {});
 ask("load").catch(() => {}); // start downloading while the person finds their file; a failure shows up when they build

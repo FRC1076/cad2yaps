@@ -14,7 +14,7 @@ let ready = null;
 let stageTo = () => {};
 
 async function get(path) {
-  const r = await fetch(site + path);
+  const r = await fetch(site + path, { cache: "no-cache" }); // ask if it changed: a saved one can be older than this page
   if (!r.ok) throw new Error(`Could not download ${path} (HTTP ${r.status}). Check the network, then try again.`);
   return r;
 }
