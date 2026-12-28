@@ -213,7 +213,7 @@ def test_the_pages_own_files_are_loaded_by_version(tmp_path):
     build_web.add_version(tmp_path, "abc1234")
     text = {f.name: f.read_text(encoding="utf-8") for f in tmp_path.iterdir() if f.is_file()}
     for page, names in {
-        "index.html": ("theme.css", "style.css", "cover.svg", "mechanisms.js", "app.js"),
+        "index.html": ("icon.svg", "theme.css", "style.css", "cover.svg", "mechanisms.js", "app.js"),
         "app.js": ("worker.js",),
         "worker.js": ("./robot-check.js",),
         "theme.css": ("tokens.css",),
