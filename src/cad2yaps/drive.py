@@ -56,11 +56,30 @@ def deadband(value: float) -> float:
     return 0.0 if size < DEADBAND else math.copysign((size - DEADBAND) / (1 - DEADBAND), value)
 
 
+def _follow_with_light(root: ET.Element) -> None:
+    """Move the light along with the robot. MuJoCo draws shadows only near the light, so a robot that drives away from a
+    light that stands still loses its shadow.
+
+    Light height and shadow area go together. If the area is too small for the height, the floor is speckled on Linux. A
+    bigger area makes the shadow patchy, and a raised elevator above the light has no shadow.
+    """
+    world, look = root.find("worldbody"), root.find("visual")
+    light = world.find("light")
+    if light is None or look is None:
+        return  # not the scene from add_scene
+    world.remove(light)
+    light.set("pos", "0.8 -0.8 2")
+    light.set("mode", "track")  # keeps its direction when the robot turns
+    world.find("body[@name='robot']").append(light)
+    ET.SubElement(look, "map", shadowclip="2.5")
+
+
 def _load(folder: Path) -> mujoco.MjModel:
     """robot.xml with a light and a checkered floor, which it only has itself when converted with --visual."""
     root = ET.fromstring((folder / "robot.xml").read_text(encoding="utf-8"))
     root.find("compiler").set("meshdir", str(folder.resolve()))  # for --portable, which names meshes from here
     add_scene(root)
+    _follow_with_light(root)
     return mujoco.MjModel.from_xml_string(ET.tostring(root, encoding="unicode"))
 
 

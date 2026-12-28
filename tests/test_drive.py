@@ -290,9 +290,22 @@ def test_every_robot_gets_a_light_and_a_checkered_floor(tmp_path, options):
     model = Driver(tmp_path).model
     assert model.nlight == 1
     assert model.mat_texid[model.geom("floor").matid[0]].max() >= 0
-    across, along, _ = model.geom("floor").size
-    assert model.vis.map.shadowclip * model.stat.extent > math.hypot(across, along) + 5  # shadows on the whole floor
     assert (tmp_path / "robot.xml").read_bytes() == before  # YAPS reads this file
+
+
+def test_the_light_follows_the_robot(tmp_path):
+    """MuJoCo draws shadows only near the light."""
+    convert(COUPLED, tmp_path)
+    driver = Driver(tmp_path)
+    offset = driver.data.light_xpos[0] - driver.data.xpos[driver.robot]
+    direction = driver.data.light_xdir[0].copy()
+    for inp, seconds in ((Inputs(forward=1), 3), (Inputs(turn=1), 1.3)):
+        for _ in range(round(seconds / driver.model.opt.timestep)):
+            driver.step(inp)
+    assert driver.data.xpos[driver.robot][0] > 7
+    assert abs(driver.status()["heading_deg"]) > 30
+    assert driver.data.light_xpos[0] - driver.data.xpos[driver.robot] == pytest.approx(offset, abs=0.02)
+    assert driver.data.light_xdir[0] == pytest.approx(direction)
 
 
 def test_the_raised_elevator_stays_in_its_frame(tmp_path):
