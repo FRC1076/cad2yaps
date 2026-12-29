@@ -18,7 +18,7 @@ const page = {
   document: {
     getElementById: (id) => ({ counting: line, "counting-switch": button })[id],
     createElement: element,
-    head: { append: (s) => scripts.push(s.src) },
+    head: { append: (s) => scripts.push([s.src, JSON.parse(s.dataset.cfBeacon).send.to]) },
   },
   fetch(url, options) {
     if (fetch === "throws") throw new Error("no fetch");

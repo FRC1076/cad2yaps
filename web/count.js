@@ -115,6 +115,7 @@
 
   // ---- visits ----
   // Cloudflare's own script. It is added here, and not by Cloudflare, so that turning counting off stops it too.
+  // The report has to go to this page's own address: Cloudflare's general one answers 404 for this site.
   // Its report names the slowest part of the page by its id and class. So never put a name from someone's CAD in one.
   let visits = false;
   if (counting()) {
@@ -122,7 +123,7 @@
     const script = document.createElement("script");
     script.type = "module";
     script.src = "https://static.cloudflareinsights.com/beacon.min.js";
-    script.dataset.cfBeacon = JSON.stringify({ token: VISITS, spa: false });
+    script.dataset.cfBeacon = JSON.stringify({ token: VISITS, spa: false, send: { to: "/cdn-cgi/rum" } });
     document.head.append(script);
   }
   send(...step("opened"));
