@@ -22,7 +22,7 @@ const page = {
   },
   fetch(url, options) {
     if (fetch === "throws") throw new Error("no fetch");
-    sent.push({ url, credentials: options.credentials, ...JSON.parse(options.body) });
+    sent.push({ url, credentials: options.credentials, referrer: options.referrerPolicy, ...JSON.parse(options.body) });
     return fetch === "fails" ? Promise.reject(new Error("blocked")) : Promise.resolve();
   },
 };

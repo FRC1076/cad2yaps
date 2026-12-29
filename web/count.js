@@ -23,11 +23,13 @@
   }
   const counting = () => here && !asked && !off;
 
+  // The counter checks which site a message is from, so the policy has to let the site's address through. "no-referrer"
+  // makes browsers hide it. "strict-origin" sends the site's address and not the page.
   function send(...words) {
     try {
       if (!counting() || !words.length) return;
       fetch(COUNTER, {
-        method: "POST", mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+        method: "POST", mode: "no-cors", credentials: "omit", referrerPolicy: "strict-origin", keepalive: true,
         body: JSON.stringify({ tool: PAGE.split(".")[0], add: words }),
       }).catch(() => {});
     } catch (e) { /* counting never gets in the way */ }

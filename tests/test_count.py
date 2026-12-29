@@ -104,8 +104,10 @@ def test_a_build_sends_only_fixed_words():
         ["step:saved", "use:model"],
     ]
     for message in page["sent"]:
-        assert message.keys() == {"url", "credentials", "tool", "add"}
+        assert message.keys() == {"url", "credentials", "referrer", "tool", "add"}
         assert (message["url"], message["credentials"]) == ("https://count.cad2tools.org/add", "omit")
+        # Not "no-referrer": browsers then hide which site it is from, and the counter refuses it.
+        assert message["referrer"] == "strict-origin"
         assert message["tool"] == "yaps"
     assert page["scripts"] == ["https://static.cloudflareinsights.com/beacon.min.js"]
     assert page["saved"] == []
