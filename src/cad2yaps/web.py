@@ -22,7 +22,7 @@ from cad2yaps import __version__
 from cad2yaps.convert import ConvertError, convert
 
 WORK = Path("/work/out")
-MOVED_BACK = "in the wrong place"  # in cad2ascope's warning about parts that Onshape's export misplaced
+MOVED_BACK = "in the wrong place"  # in cad2ascope's warnings about parts and connectors that Onshape's export misplaced
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # fixed, so the same robot always zips to the same bytes
 SPINS = ("*wheel*", "*roller*", "*spindexer*")  # names that usually mean a part that spins freely
 SPIN_NOT = ("*pivot*", "*arm*", "*hood*", "*turret*", "*deploy*")
@@ -129,6 +129,12 @@ def _yaml(text: str) -> dict:
     return data
 
 
+def worth_showing(warning: str) -> bool:
+    """Whether cad2ascope moved something that changes this robot. The cameras and frames aren't in it, but the origin
+    places all of it."""
+    return MOVED_BACK in warning and ("mate connector" not in warning or "places the whole robot" in warning)
+
+
 def starter_config(zip_path: str, name: str, links: dict, leave_out: list[str]) -> str:
     """cad2ascope's starter config for this export, with more parts left out of the shapes."""
     from cad2ascope.export import load_export
@@ -168,7 +174,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         built = build_folder(zip_path, config, WORK / "ascope", WORK, progress=stage, sweep_log=None)
         ascope = built.folder
         # The page shows one picture, not cad2ascope's preview images. Its other warnings stay in report.md.
-        moved = [w.replace("the preview images", "the picture") for w in built.warnings if MOVED_BACK in w]
+        moved = [w.replace("the preview images", "the picture") for w in built.warnings if worth_showing(w)]
         manifest = json.loads((ascope / "manifest.json").read_text(encoding="utf-8"))
         stage("Making the MuJoCo robot")
         velocity = {joints[j]["signal"] for j in o.get("spin") or [] if j in joints}

@@ -86,6 +86,16 @@ def test_misplaced_parts_are_put_back_and_named(tmp_path):
     assert not [n for n in build()["notes"] if web.MOVED_BACK in n]
 
 
+def test_a_moved_camera_is_not_worth_a_note_but_a_moved_origin_is():
+    """In cad2ascope's own words, so a new release that changes them fails here."""
+    from cad2ascope.connectors import _notes
+
+    (camera,) = _notes([("cam_front", 0.4)], [], "ascope_origin")
+    (origin,) = _notes([("cam_front", 0.4), ("ascope_origin", 0.4)], [], "ascope_origin")
+    assert web.MOVED_BACK in camera and not web.worth_showing(camera)
+    assert web.worth_showing(origin)
+
+
 def test_the_parts_table_becomes_signals():
     found = json.loads(web.inspect(str(EXPORT)))
     joints = [m["joint"] for m in found["mates"]]
