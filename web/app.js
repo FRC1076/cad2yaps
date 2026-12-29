@@ -44,6 +44,8 @@ function ask(cmd, fields = {}, stage = () => {}) {
 }
 
 let exportFile = null;
+let sample = false; // whether it is the sample robot
+const count = (what, ...about) => window.cad2Count?.[what](...about); // count.js
 let configText = "";
 const list = window.cad2Mechanisms($("mechanisms"), { spins: true, ratios: true }); // mechanisms.js
 let unread = ""; // which file to change, when the ones chosen now could not be read
@@ -108,6 +110,7 @@ async function lookAtExport(box) {
     if (list.show(found)) startOver();
     settled = typed();
     looked = true;
+    count("listed");
     $("mechanisms").hidden = false;
     $("inspect-status").hidden = true;
     $("parts-hint").hidden = found.from_config;
@@ -116,6 +119,7 @@ async function lookAtExport(box) {
     unread = box === $("drop") ? "export zip" : "config";
     $("inspect-status").textContent = "The mechanisms could not be read.";
     showFileError(e, box);
+    count("unreadable", e.message);
   } finally {
     refresh();
   }
@@ -136,6 +140,7 @@ function options() {
 
 async function build() {
   $("error").hidden = true;
+  count("started", sample);
   let timer = null;
   try {
     const chosen = options();
@@ -153,10 +158,12 @@ async function build() {
     const zip = await exportFile.arrayBuffer();
     const done = await ask("build", { zip, zipName: exportFile.name, options: chosen }, (text) => ($("stage").textContent = text));
     showResult(done);
+    count("finished", sample, (Date.now() - start) / 1000, exportFile.size);
   } catch (e) {
     $("build").hidden = false;
     $("back").hidden = !urls.length; // the last result is still there
     showError(e);
+    count("failed", e.message);
   } finally {
     clearInterval(timer);
     busy = false;
@@ -235,8 +242,10 @@ $("back").onclick = () => {
   $("result-title").focus({ preventScroll: true });
 };
 
-function choose(file) {
+function choose(file, isSample = false) {
   exportFile = file;
+  sample = isSample;
+  if (file) count("file");
   $("name").value = file ? file.name.replace(/\.zip$/i, "").slice(0, 60) : "";
   $("drop").classList.toggle("has-file", !!exportFile);
   $("drop-text").textContent = exportFile ? `${exportFile.name}, ${Math.max(0.1, exportFile.size / 1e6).toFixed(1)} MB` : "Drop the export zip here, or choose it";
@@ -248,7 +257,7 @@ $("sample").onclick = async () => {
     const r = await fetch("sample.zip", { cache: "no-cache" });
     if (!r.ok) throw new Error("The sample robot could not be downloaded. Check the network, then try again.");
     $("zip-file").value = "";
-    choose(new File([await r.blob()], "sample.zip"));
+    choose(new File([await r.blob()], "sample.zip"), true);
   } catch (e) {
     showFileError(e, $("drop"));
   }
@@ -266,6 +275,9 @@ $("config-clear").onclick = () => {
   lookAtExport($("drop"));
 };
 $("build").onclick = build;
+$("download").addEventListener("click", () => count("used", "model"));
+$("copy-drive").addEventListener("click", () => count("used", "copy-drive"));
+document.querySelector('#result a[href*="/mujoco/"]').addEventListener("click", () => count("used", "get-mujoco"));
 
 fetch("site-info.json", { cache: "no-cache" }).then((r) => r.json()).then((info) => {
   $("version").textContent = `cad2yaps ${info.cad2yaps} (${info.commit}).`;
