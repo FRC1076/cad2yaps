@@ -17,7 +17,7 @@ import pytest
 from test_convert import COUPLED, edited
 
 from cad2yaps.convert import ConvertError, convert
-from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs
+from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs, deadband
 from cad2yaps.drive_viewer import Inbox
 from cad2yaps.drive_window import FONT, SIZE, Gamepad, corner, draw, main, read_keyboard, robot_folder
 
@@ -46,6 +46,10 @@ def test_the_stick_drives_away_from_the_camera(driver, azimuth, stick, way):
     hold(driver, 2, azimuth)
     np.testing.assert_allclose(driver.data.qvel[:2], 0, atol=0.02)
     assert driver.data.xmat[driver.robot][8] > 0.99
+
+
+def test_a_resting_stick_does_not_move_the_robot():
+    assert deadband(0.09) == deadband(-0.09) == 0.0 < deadband(0.11)  # WPILib 2027 ignores a stick's first 10% too
 
 
 def test_diagonals_are_no_faster(driver):
