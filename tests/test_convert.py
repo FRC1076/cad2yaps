@@ -347,6 +347,17 @@ def test_four_wheels_are_not_called_a_tank_drive(tmp_path, capsys):
     assert "Wheels: 4" in out and "--tank" not in out and "square" not in out
 
 
+@pytest.mark.parametrize(("lift", "line"), [(-0.0228, "0.0228"), (0.03, "-0.0300"), (0, ""), (0.00004, "")])
+def test_it_gives_the_height_that_yaps_needs(tmp_path, capsys, lift, line):
+    """YAPS doesn't read the height from robot.xml. It is what puts the wheels on the floor, without our 1 mm gap."""
+    folder = on_wheels(tmp_path, [(x, y, lift) for x in (0.28, -0.28) for y in (0.28, -0.28)])
+    model, _ = load(convert(folder, tmp_path / "out"))
+    assert model.body("robot").pos[2] == pytest.approx(-lift + 0.001, abs=1e-6)
+    assert main([str(folder), "-o", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert f".withOriginHeightMeters({line})" in out if line else "withOriginHeightMeters" not in out
+
+
 def test_a_robot_without_wheels_says_nothing_about_them(tmp_path, capsys):
     assert main([str(COUPLED), "-o", str(tmp_path)]) == 0
     assert "Wheels" not in capsys.readouterr().out

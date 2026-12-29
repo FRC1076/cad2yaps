@@ -34,6 +34,8 @@ It writes:
 
 It also prints how many wheels it found and how far apart they are, from the parts of the chassis that touch the floor. Use that for `withTrackWidth` in [YAPS](#use-it-in-yaps). It is good to about a centimeter. If the number of wheels is wrong, something else in the CAD touches the floor, so measure the robot.
 
+The last line it prints is the robot's height, for [YAPS](#use-it-in-yaps). It is left out when the height is 0.
+
 To look at the robot in MuJoCo's viewer, convert it with `--visual`, then run:
 
 ```bash
@@ -74,7 +76,9 @@ It opens the viewer and a small control window that lists the controls, which ma
 This describes YAPS [0.11.0](https://github.com/Yet-Another-Software-Suite/YAPS/tree/4ba4df0) and its `SimWorld` class. YAPS is still changing quickly, so names may differ in other versions. The example ran against 0.11.0 with this repo's test robot, which has a two-stage elevator and a wrist:
 
 ```java
-RobotModel model = RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot");
+RobotModel model =
+    RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot")
+        .withOriginHeightMeters(-0.1000); // your robot's number, which cad2yaps prints
 RobotSimConfig config =
     new RobotSimConfig().withTrackWidth(Meters.of(0.60)).withRobotModel(model);
 
@@ -89,6 +93,7 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 }
 ```
 
+- **The height** tells YAPS how far the robot's origin is above the carpet when its wheels touch. YAPS doesn't read it from `robot.xml`, and uses 0 if you leave it out. The robot then sits too low or too high, with no error, and one that sits too low can drag on the carpet and barely move. cad2yaps prints the line to copy, and the web page shows it. If you see no line, the height is 0 and you don't need one. The number is negative when the origin is below the wheels, as in this test robot. It is measured from the robot's lowest part, so it is wrong if you left the wheels out of the CAD.
 - **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. YAPS has only four-wheel swerve. A tank drive that never steers its wheels slides sideways too easily there. The mass comes from `robot.xml`, so `withMass` has no effect.
 - **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 3 mm.
 - **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.

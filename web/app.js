@@ -197,7 +197,9 @@ function showResult({ job, name, data, picture }) {
   $("download").href = url(data, "application/zip");
   $("download").download = name;
   $("drive").textContent = job.drive;
-  $("copy-drive").textContent = "Copy";
+  $("yaps").hidden = !job.yaps_height;
+  $("yaps-height").textContent = job.yaps_height;
+  $("copy-drive").textContent = $("copy-yaps-height").textContent = "Copy";
   $("picture").src = url(picture, "image/png");
   $("picture").alt = `${job.robot_name}, as exported`;
   $("weighed").textContent = $("mass-unit").value === "1" ? `${job.mass_kg.toFixed(1)} kg` : `${pounds} lb`;
@@ -210,14 +212,16 @@ function showResult({ job, name, data, picture }) {
   $("result-title").focus({ preventScroll: true });
 }
 
-$("copy-drive").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText($("drive").textContent);
-    $("copy-drive").textContent = "Copied";
-  } catch {
-    getSelection().selectAllChildren($("drive")); // copying was refused, so select it for the person to copy
-  }
-};
+for (const id of ["drive", "yaps-height"]) {
+  $(`copy-${id}`).onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($(id).textContent);
+      $(`copy-${id}`).textContent = "Copied";
+    } catch {
+      getSelection().selectAllChildren($(id)); // copying was refused, so select it for the person to copy
+    }
+  };
+}
 
 // The numbers as MuJoCo's viewer shows them: meters, radians, or those per second.
 function sliderRange({ range, units }) {
