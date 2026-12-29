@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import io
 import json
@@ -21,6 +22,7 @@ import pytest
 import yaml
 
 from cad2yaps import web
+from cad2yaps.convert import convert
 from cad2yaps.drive import Driver
 
 EXPORT = Path(__file__).parent / "data" / "coupled.zip"
@@ -60,6 +62,20 @@ def test_the_zip_opens_wherever_it_is_unzipped(tmp_path):
     assert job["drive"].endswith(f'cad2yaps-drive "~/Downloads/{name}"')
     assert job["drive"] in (robot / "README.txt").read_text(encoding="utf-8")
     assert web.download() == (name, data)
+
+
+def test_the_page_and_the_zip_give_the_height_for_yaps(monkeypatch):
+    job = build(**OPTIONS)
+    assert job["yaps_height"] == ".withOriginHeightMeters(-0.1000)"
+    assert f"   {job['yaps_height']}\n" in (Path(job["folder"]) / "README.txt").read_text(encoding="utf-8")
+
+    def at_zero(*args, **kwargs):
+        return dataclasses.replace(convert(*args, **kwargs), origin_height=0.0)
+
+    monkeypatch.setattr(web, "convert", at_zero)
+    job = build(**OPTIONS)
+    assert job["yaps_height"] == ""
+    assert "YAPS" not in (Path(job["folder"]) / "README.txt").read_text(encoding="utf-8")
 
 
 def test_a_drivetrain_is_not_a_rivet():

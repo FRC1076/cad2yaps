@@ -48,6 +48,13 @@ class Result:
     mass_kg: float
     notes: list[str] = field(default_factory=list)
     wheels: list[tuple[float, float]] = field(default_factory=list)  # x and y of each, in the robot frame
+    origin_height: float = 0.0  # m, the robot's origin above the floor when its lowest point touches it
+
+    @property
+    def yaps_height(self) -> str:
+        """The call that tells YAPS the height, which it doesn't read from robot.xml. Empty when the height is 0."""
+        height = f"{self.origin_height:.4f}"
+        return f".withOriginHeightMeters({height})" if float(height) else ""
 
 
 @dataclass
@@ -239,7 +246,8 @@ def convert(
             wheels = _wheels(mesh, bottom)
         else:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
             geom.set("contype", "0")
-    elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
+    origin_height = -lowest if math.isfinite(lowest) else 0.0
+    elements[0].set("pos", _text([0, 0, FLOOR_GAP + origin_height if math.isfinite(lowest) else 0]))
     if components:
         contact = ET.SubElement(root, "contact")
         for c in components:  # and not its own chassis
@@ -264,7 +272,7 @@ def convert(
         mujoco.MjModel.from_xml_string(xml, files)  # raises if MuJoCo rejects it
     (out / "robot.xml").write_text(xml, encoding="utf-8", newline="\n")
     (out / "signals.json").write_text(json.dumps(signals, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return Result(xml, signals, float(sum(max(g.mass, MIN_MASS) for g in groups)), notes, wheels)
+    return Result(xml, signals, float(sum(max(g.mass, MIN_MASS) for g in groups)), notes, wheels, origin_height)
 
 
 def _joint(element: ET.Element, c: dict, notes: list[str]) -> None:

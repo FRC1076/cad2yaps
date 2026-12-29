@@ -143,6 +143,15 @@
           </ol>
           <p>If the zip isn't in your Downloads folder, change the part in the last quotes. For a tank drive, such as the Kitbot's, add <code>--tank</code> at the end. The first run needs the internet. To drive without it later, put <code>--offline</code> right after <code>uvx</code>.</p>
         </div>
+        <div class="words" id="yaps">
+          <h2>Use it in YAPS</h2>
+          <p>YAPS doesn't read the robot's height from <code>robot.xml</code>. In your robot code, add this right after <code>RobotModel.fromMjcf(...)</code>:</p>
+          <div id="yaps-line">
+            <code class="command" id="yaps-height" tabindex="0"></code>
+            <button type="button" id="copy-yaps-height">Copy</button>
+          </div>
+          <p>Without it, the robot sits too low or too high, and may drag on the carpet. The number is measured from the robot's lowest part, so it is wrong if you left the wheels out. <a href="https://github.com/FRC1076/cad2yaps#use-it-in-yaps" target="_blank" rel="noopener">See the whole example</a>.</p>
+        </div>
         <div class="words" id="sliders">
           <h2>The sliders you'll see</h2>
           <div class="table"><table>

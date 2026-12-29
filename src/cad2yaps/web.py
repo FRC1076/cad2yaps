@@ -57,9 +57,18 @@ What is in here
 
 Motor strength is a placeholder: every mechanism follows its slider about equally fast. robot.xml has no drivetrain:
 cad2yaps-drive adds a simple one that pushes the robot around.
-This file holds your team's CAD, so share it only with people who may see it.
+{height}This file holds your team's CAD, so share it only with people who may see it.
 """
 
+YAPS_HEIGHT = """\
+
+In YAPS
+YAPS doesn't read the robot's height from robot.xml. In your robot code, add this right after RobotModel.fromMjcf(...):
+   {line}
+Without it the robot sits too low or too high, and may drag on the carpet. The number is measured from the robot's lowest
+part, so it is wrong if you left the wheels out.
+
+"""
 _name = ""
 
 
@@ -188,6 +197,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
             pounds=result.mass_kg / 0.45359237,
             drive=DRIVE,
             file=f"{_name}-mujoco.zip",
+            height=YAPS_HEIGHT.format(line=result.yaps_height) if result.yaps_height else "",
         )
         (robot / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
         stage("Drawing a picture of it")
@@ -198,6 +208,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
                 "mass_kg": result.mass_kg,
                 "signals": result.signals,
                 "notes": moved + result.notes,
+                "yaps_height": result.yaps_height,
                 "picture": str(WORK / "picture.png"),
                 "folder": str(robot),
                 "drive": f'{DRIVE} "~/Downloads/{_name}-mujoco.zip"',
