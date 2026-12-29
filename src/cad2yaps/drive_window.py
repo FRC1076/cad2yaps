@@ -85,7 +85,7 @@ class Gamepad:
     def __init__(self):
         from pygame._sdl2 import controller
 
-        self.sdl, self.pad, self.held = controller, None, set()
+        self.sdl, self.pad, self.held, self.silent = controller, None, set(), False
         controller.init()
         self.find()
 
@@ -101,6 +101,7 @@ class Gamepad:
     def read(self, inp: Inputs) -> None:
         import pygame as pg
 
+        self.silent = False
         if self.pad and not self.pad.attached():
             self.find()
         if not self.pad:
@@ -109,9 +110,20 @@ class Gamepad:
         def axis(which: int) -> float:
             return max(-1.0, self.pad.get_axis(which) / 32767)
 
-        inp.forward -= axis(pg.CONTROLLER_AXIS_LEFTY)  # up is negative
-        inp.left -= axis(pg.CONTROLLER_AXIS_LEFTX)
-        inp.turn -= axis(pg.CONTROLLER_AXIS_RIGHTX)
+        sticks = (
+            pg.CONTROLLER_AXIS_LEFTX,
+            pg.CONTROLLER_AXIS_LEFTY,
+            pg.CONTROLLER_AXIS_RIGHTX,
+            pg.CONTROLLER_AXIS_RIGHTY,
+        )
+        left_x, left_y, right_x, right_y = (axis(a) for a in sticks)
+        # Until a gamepad's first report, Linux has every axis at 0. For an Xbox controller over Bluetooth that is one end
+        # of the stick, not the middle, and the robot would drive off. A round stick can't be at both ends like this.
+        self.silent = left_x == left_y == right_x == right_y == -1.0
+        if not self.silent:
+            inp.forward -= left_y  # up is negative
+            inp.left -= left_x
+            inp.turn -= right_x
         inp.mechanism += axis(pg.CONTROLLER_AXIS_TRIGGERRIGHT) - axis(pg.CONTROLLER_AXIS_TRIGGERLEFT)
         inp.turn += BUTTON_TURN * self.pad.get_button(pg.CONTROLLER_BUTTON_X)
         inp.turn -= BUTTON_TURN * self.pad.get_button(pg.CONTROLLER_BUTTON_Y)
@@ -150,7 +162,15 @@ def read_keyboard(inp: Inputs, pressed: list[int]) -> None:
             inp.select = key - pg.K_1
 
 
-def draw(screen, font, status: dict | None, pad: str | None, tank: bool = False, focused: bool = False) -> None:
+def draw(
+    screen,
+    font,
+    status: dict | None,
+    pad: str | None,
+    tank: bool = False,
+    focused: bool = False,
+    silent: bool = False,
+) -> None:
     screen.fill((28, 30, 36))
     white, dim, good, warn = (232, 232, 236), (150, 153, 162), (120, 210, 130), (240, 190, 90)
 
@@ -158,7 +178,9 @@ def draw(screen, font, status: dict | None, pad: str | None, tank: bool = False,
         screen.blit(font.render(text, True, color), (x, y))
 
     left, middle, _ = COLUMNS
-    if pad:
+    if silent:
+        put(left, 14, "Gamepad: nothing from it yet. Press a button, or reconnect it.", warn)
+    elif pad:
         put(left, 14, f"Gamepad: {pad}", good)
     elif focused:
         put(left, 14, "No gamepad found. Connect one, or use the keyboard.", good)
@@ -244,7 +266,7 @@ def drive(folder: Path, tank: bool) -> int:
                 viewer.stdin.flush()
             except OSError:
                 break  # the viewer was closed
-            draw(screen, font, status[0], pad.name, tank, window.focused)
+            draw(screen, font, status[0], pad.name, tank, window.focused, pad.silent)
             window.flip()
             clock.tick(60)
     except KeyboardInterrupt:
