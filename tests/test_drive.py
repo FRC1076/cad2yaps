@@ -139,6 +139,28 @@ def test_gamepad_turns_with_the_stick_or_the_buttons():
     assert turn(buttons=[pg.CONTROLLER_BUTTON_Y]) == -0.5
 
 
+def test_a_gamepad_that_has_sent_nothing_does_not_drive():
+    """Over Bluetooth on Linux, an Xbox controller's sticks read as fully pushed until its first report."""
+    pg = pytest.importorskip("pygame")
+    lx, ly, rx, ry = (getattr(pg, f"CONTROLLER_AXIS_{a}") for a in ("LEFTX", "LEFTY", "RIGHTX", "RIGHTY"))
+
+    def read(axes):
+        pad, inp = object.__new__(Gamepad), Inputs()
+        pad.pad, pad.held = Pad(axes=axes), set()
+        pad.read(inp)
+        return pad.silent, inp
+
+    low = -32768
+    assert read({lx: low, ly: low, rx: low, ry: low}) == (True, Inputs())
+
+    # Real input still drives, also with one stick at an end, or both held far into the same corner.
+    assert read({}) == (False, Inputs())
+    assert read({ly: low}) == (False, Inputs(forward=1))
+    assert read({lx: low, rx: low}) == (False, Inputs(left=1, turn=1))
+    silent, inp = read(dict.fromkeys((lx, ly, rx, ry), -29000))
+    assert not silent and min(inp.forward, inp.left, inp.turn) > 0.8
+
+
 def test_keyboard_turns_with_either_pair_of_keys(monkeypatch):
     pg = pytest.importorskip("pygame")
     for key, way in ((pg.K_q, 0.5), (pg.K_LEFT, 0.5), (pg.K_e, -0.5), (pg.K_RIGHT, -0.5)):
@@ -163,7 +185,8 @@ def test_the_control_window_stays_on_a_tiny_screen():
 
 @pytest.mark.parametrize("tank", [False, True])
 @pytest.mark.parametrize("focused", [False, True])
-def test_every_text_fits_in_the_control_window(tank, focused):
+@pytest.mark.parametrize("silent", [False, True])
+def test_every_text_fits_in_the_control_window(tank, focused, silent):
     pg = pytest.importorskip("pygame")
     pg.font.init()
     font, spots = pg.font.Font(None, FONT), []
@@ -176,7 +199,7 @@ def test_every_text_fits_in_the_control_window(tank, focused):
 
     mechanism = {"number": 10, "count": 12, "name": "climber_left_winch_position", "value": -12.34, "units": "rad"}
     status = {"heading_deg": -179, "turning_deg": -360, "speed": 4.0, "speed_range": "Full", "tipped": True}
-    draw(Screen(), font, status | {"mechanism": mechanism}, None, tank, focused)
+    draw(Screen(), font, status | {"mechanism": mechanism}, None, tank, focused, silent)
     window = pg.Rect((0, 0), SIZE)
     for i, spot in enumerate(spots):
         assert window.contains(spot)
