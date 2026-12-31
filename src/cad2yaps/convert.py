@@ -48,7 +48,7 @@ class Result:
     mass_kg: float
     notes: list[str] = field(default_factory=list)
     wheels: list[tuple[float, float]] = field(default_factory=list)  # x and y of each, in the robot frame
-    origin_height: float = 0.0  # m, the robot's origin above the floor when its lowest point touches it
+    origin_height: float = 0.0  # m, the robot's origin above the floor when the CAD's wheels touch it
 
     @property
     def yaps_height(self) -> str:
@@ -210,7 +210,8 @@ def convert(
     if visual:
         add_scene(root)
     elements: list[ET.Element] = []
-    lowest = math.inf
+    lowest = real_lowest = math.inf  # of the simplified shapes, and with the chassis's wheels as they are in the CAD
+    measured = manifest.get("wheels")  # by cad2ascope, before it simplified them. Older folders don't have it.
     wheels: list[tuple[float, float]] = []
 
     for i, g in enumerate(groups):
@@ -237,17 +238,19 @@ def convert(
             notes.append(f"{g.name} has no solid shape, so nothing can touch it.")
             continue
         lowest = min(lowest, bottom)
+        real_lowest = min(real_lowest, measured["lowest"] if measured and c is None else bottom)
         ET.SubElement(asset, "mesh", name=stem, file=str(meshes / f"{stem}.stl"), maxhullvert="64")
         geom = ET.SubElement(element, "geom", name=stem, type="mesh", mesh=stem)
         if visual:
             geom.set("group", "3")  # the viewer hides group 3 until asked
         if c is None:
             _keep_wheels_off_other_floors(asset, element, geom, mesh, bottom, meshes)
-            wheels = _wheels(mesh, bottom)
+            wheels = [(x, y) for x, y in measured["positions"]] if measured else _wheels(mesh, bottom)
         else:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
             geom.set("contype", "0")
-    origin_height = -lowest if math.isfinite(lowest) else 0.0
-    elements[0].set("pos", _text([0, 0, FLOOR_GAP + origin_height if math.isfinite(lowest) else 0]))
+    # Start from the simplified shapes, which are what stands on the floor here, or they would begin inside it.
+    elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
+    origin_height = -real_lowest if math.isfinite(real_lowest) else 0.0
     if components:
         contact = ET.SubElement(root, "contact")
         for c in components:  # and not its own chassis
@@ -352,7 +355,8 @@ def _write_hull(mesh: trimesh.Trimesh, T0: np.ndarray, stl: Path) -> float | Non
 def _wheels(mesh: trimesh.Trimesh, bottom: float) -> list[tuple[float, float]]:
     """Where the chassis stands on the floor, front to back and then left to right. Empty unless it looks like wheels.
 
-    The simplified shapes are good to about a centimeter, so this can't tell a wheel's radius or a lowered middle wheel.
+    Only for a folder in which cad2ascope didn't measure the wheels. The simplified shapes are good to about a
+    centimeter, so this can't tell a wheel's radius or a lowered middle wheel.
     """
     cut = _cut(mesh, bottom + WHEEL_HEIGHT)
     low = np.vstack([cut, mesh.vertices[mesh.vertices[:, 2] < bottom + WHEEL_HEIGHT]])

@@ -32,7 +32,7 @@ It writes:
 - `signals.json`: for each signal, its `actuator_id`, units, range and starting value.
 - `base.stl` and `component_N.stl`: simplified collision shapes.
 
-It also prints how many wheels it found and how far apart they are, from the parts of the chassis that touch the floor. Use that for `withTrackWidth` in [YAPS](#use-it-in-yaps). It is good to about a centimeter. If the number of wheels is wrong, something else in the CAD touches the floor, so measure the robot.
+It also prints how many wheels it found and how far apart they are, from the parts of the chassis that touch the floor. Use that for `withTrackWidth` in [YAPS](#use-it-in-yaps). A robot folder made by cad2ascope 0.10.1 or older has only the simplified wheels, so there the number is good to about a centimeter. If the number of wheels is wrong, something else in the CAD touches the floor, so measure the robot.
 
 The last line it prints is the robot's height, for [YAPS](#use-it-in-yaps). It is left out when the height is 0.
 
@@ -93,7 +93,7 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 }
 ```
 
-- **The height** tells YAPS how far the robot's origin is above the carpet when its wheels touch. YAPS doesn't read it from `robot.xml`, and uses 0 if you leave it out. The robot then sits too low or too high, with no error, and one that sits too low can drag on the carpet and barely move. cad2yaps prints the line to copy, and the web page shows it. If you see no line, the height is 0 and you don't need one. The number is negative when the origin is below the wheels, as in this test robot. It is measured from the robot's lowest part, so it is wrong if you left the wheels out of the CAD.
+- **The height** tells YAPS how far the robot's origin is above the carpet when its wheels touch. YAPS doesn't read it from `robot.xml`, and uses 0 if you leave it out. The robot then sits too low or too high, with no error, and one that sits too low can drag on the carpet and barely move. cad2yaps prints the line to copy, and the web page shows it. If you see no line, the height is 0 and you don't need one. The number is negative when the origin is below the wheels, as in this test robot. It is measured from the wheels in your CAD, so it is wrong if you left them out. If a mechanism hangs lower than the wheels, it is measured from that.
 - **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. YAPS has only four-wheel swerve. A tank drive that never steers its wheels slides sideways too easily there. The mass comes from `robot.xml`, so `withMass` has no effect.
 - **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 3 mm.
 - **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.

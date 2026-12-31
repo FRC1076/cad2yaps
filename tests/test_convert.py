@@ -316,9 +316,12 @@ def test_visual_shapes_change_only_the_looks(tmp_path):
     np.testing.assert_allclose(model.geom("base_visual_0").rgba, np.array([97, 73, 148, 255]) / 255, atol=0.01)
 
 
-def on_wheels(tmp_path, places) -> Path:
-    """The test robot on a plate with 6 in wheels at these x, y and heights."""
-    folder = edited(tmp_path, lambda m: None)
+def on_wheels(tmp_path, places, measured="not in the file") -> Path:
+    """The test robot on a plate with 6 in wheels at these x, y and heights.
+
+    ``measured`` is what cad2ascope says about the wheels in the CAD.
+    """
+    folder = edited(tmp_path, lambda m: m.update({"wheels": measured} if measured != "not in the file" else {}))
     parts = [trimesh.creation.box((0.7, 0.6, 0.05), trimesh.transformations.translation_matrix((0, 0, 0.1)))]
     for x, y, z in places:
         wheel = trimesh.creation.cylinder(0.0762, 0.0254, sections=48)
@@ -356,6 +359,42 @@ def test_it_gives_the_height_that_yaps_needs(tmp_path, capsys, lift, line):
     assert main([str(folder), "-o", str(tmp_path / "out")]) == 0
     out = capsys.readouterr().out
     assert f".withOriginHeightMeters({line})" in out if line else "withOriginHeightMeters" not in out
+
+
+@pytest.mark.parametrize("off", [-0.0043, 0.012])
+def test_the_real_wheels_give_the_height_and_the_track_width(tmp_path, capsys, off):
+    """The simplified wheels can sit lower or higher than the real ones, and closer together or farther apart."""
+    simplified = [(x, y, -0.003 + off) for x in (0.31, -0.31) for y in (0.275, -0.275)]
+    real = [[x, y] for x in (0.2925, -0.2925) for y in (0.2671, -0.2671)]
+    folder = on_wheels(tmp_path, simplified, {"lowest": -0.003, "positions": real})
+    result = convert(folder, tmp_path / "out")
+    assert result.yaps_height == ".withOriginHeightMeters(0.0030)"
+    np.testing.assert_allclose(result.wheels, real)
+    model, _ = load(result)  # which still starts with its own shapes just above the floor
+    assert model.body("robot").pos[2] == pytest.approx(0.003 - off + 0.001, abs=1e-6)
+    assert main([str(folder), "-o", str(tmp_path / "out")]) == 0
+    out = capsys.readouterr().out
+    assert "withTrackWidth(Meters.of(0.53))" in out and "withOriginHeightMeters(0.0030)" in out
+
+
+def test_a_mechanism_below_the_wheels_still_counts(tmp_path):
+    """Such as an intake that was exported on the floor. Without this, it would start inside YAPS's carpet."""
+    places = [(x, y, 0.25) for x in (0.28, -0.28) for y in (0.28, -0.28)]
+    folder = on_wheels(tmp_path, places, {"lowest": 0.25, "positions": [p[:2] for p in places]})
+    m = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    low = min(trimesh.load(folder / c["file"], force="mesh").bounds[0][2] for c in m["components"])
+    assert low < 0.24
+    assert convert(folder, tmp_path / "out").origin_height == pytest.approx(-low, abs=1e-6)
+
+
+def test_folders_without_measured_wheels_work_as_before(tmp_path):
+    """Made by cad2ascope 0.10.1 or older, or a robot whose wheels it could not find."""
+    places = [(x, y, -0.02) for x in (0.28, -0.28) for y in (0.28, -0.28)]
+    old = convert(on_wheels(tmp_path / "old", places), tmp_path / "a")
+    unsure = convert(on_wheels(tmp_path / "unsure", places, None), tmp_path / "b")
+    assert old.yaps_height == unsure.yaps_height == ".withOriginHeightMeters(0.0200)"
+    np.testing.assert_allclose(old.wheels, [p[:2] for p in places], atol=0.005)
+    assert unsure.wheels == old.wheels
 
 
 def test_a_robot_without_wheels_says_nothing_about_them(tmp_path, capsys):

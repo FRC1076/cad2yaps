@@ -65,8 +65,8 @@ YAPS_HEIGHT = """\
 In YAPS
 YAPS doesn't read the robot's height from robot.xml. In your robot code, add this right after RobotModel.fromMjcf(...):
    {line}
-Without it the robot sits too low or too high, and may drag on the carpet. The number is measured from the robot's lowest
-part, so it is wrong if you left the wheels out.
+Without it the robot sits too low or too high, and may drag on the carpet. The number is measured from the wheels in
+your CAD, so it is wrong if you left them out.
 
 """
 _name = ""
