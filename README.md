@@ -113,12 +113,12 @@ Normally, each mechanism is one solid shape, as if wrapped tightly in plastic, a
 uv run cad2yaps <cad2ascope robot folder> -o out --openings climber
 ```
 
-Every piece of CAD in it then gets its own shape. A piece with an opening of its own, like a hook cut from one plate, is cut into a few simpler shapes. In YAPS 0.12.0, this repo's test robot with such a hook on its elevator lifted itself 0.42 m on a steel bar. Without the option it couldn't get the bar into the hook.
+Every piece of CAD in it then gets its own shape. A piece with an opening of its own, like a hook cut from one plate or a closed frame, is cut into a few simpler shapes. In YAPS 0.12.0, this repo's test robot with such a hook on its elevator lifted itself 0.42 m on a steel bar. Without the option it couldn't get the bar into the hook.
 
-- **Use it only where you need it.** It takes longer to convert, and YAPS runs slower. On one robot, the climber took about 4 seconds longer and got 22 shapes. The chassis took about 20 seconds and got 200, and YAPS then ran at 10 times real time instead of 14.
+- **Use it only where you need it.** It takes longer to convert, and YAPS runs slower. On one robot, the climber took about 5 seconds longer on an old computer and got 19 shapes. The chassis took about 35 seconds and got 200, and YAPS then ran at 10 times real time instead of 14.
 - **For the chassis,** use `--openings chassis`. Something can then swing in over the frame.
 - **Left out:** pieces shorter than 4 cm, like screws. There are at most 200 shapes for one mechanism or for the chassis, and the biggest pieces come first. cad2yaps says what it left out.
-- **Not exact:** the shapes follow a round opening only roughly, and a small opening in a big piece can stay filled. To see them, convert with `--visual` and press **3** and **2** [in the viewer](#on-your-computer).
+- **Not exact:** the shapes follow a round opening only roughly, and a small opening in a big piece can stay filled. So can a pocket with a bottom, like a bucket. To see them, convert with `--visual` and press **3** and **2** [in the viewer](#on-your-computer).
 - **On the web page,** this isn't there yet.
 
 ### Run your own mechanism code

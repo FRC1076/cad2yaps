@@ -93,6 +93,56 @@ def test_a_hook_that_is_not_level_opens_too(tmp_path, degrees):
     assert not touches(convert(folder, tmp_path / "b", openings=["wrist"]), inside)
 
 
+def frame(hole, turn=0.0) -> trimesh.Trimesh:
+    """A closed frame in one piece, 0.3 by 0.3 m and 2 cm thick, with a hole from these x and z to those."""
+    outer, thick = [(0, 0), (0.3, 0), (0.3, 0.3), (0, 0.3)], 0.02
+    (x0, z0), (x1, z1) = hole
+    inner = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+    points = [(x, y, z) for y in (0, thick) for ring in (outer, inner) for x, z in ring]
+    faces = []
+    for i in range(4):
+        j = (i + 1) % 4
+        for a, b, c, d in (
+            (i, j, 4 + j, 4 + i),
+            (8 + i, 12 + i, 12 + j, 8 + j),
+            (i, 8 + i, 8 + j, j),
+            (4 + i, 4 + j, 12 + j, 12 + i),
+        ):
+            faces += [(a, b, c), (a, c, d)]
+    mesh = trimesh.Trimesh(points, faces, process=False)
+    assert mesh.is_watertight and mesh.body_count == 1
+    mesh.apply_transform(trimesh.transformations.rotation_matrix(turn, [0, 1, 0], [0.15, 0, 0.15]))
+    mesh.apply_translation(AT)
+    return mesh
+
+
+@pytest.mark.parametrize(
+    ("hole", "turn"),
+    [(((0.03, 0.03), (0.27, 0.27)), 0), (((0.03, 0.03), (0.27, 0.27)), 0.6), (((0.17, 0.17), (0.27, 0.27)), 0)],
+)
+def test_a_bar_goes_through_a_closed_loop(tmp_path, hole, turn):
+    """One cut through a loop frees nothing, so it needs the second one in mind."""
+    folder = hook_robot(tmp_path, [frame(hole, turn)])
+    middle = tuple((a + b) / 2 for a, b in zip(*hole, strict=True))
+    solid, opened = convert(folder, tmp_path / "a"), convert(folder, tmp_path / "b", openings=["wrist"])
+    assert touches(solid, middle) and not touches(opened, middle)
+
+
+def test_a_round_ring_opens(tmp_path):
+    ring = trimesh.creation.annulus(0.05, 0.07, 0.02)
+    ring.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]))
+    ring.apply_translation(AT)
+    folder = hook_robot(tmp_path, [ring])
+    assert touches(convert(folder, tmp_path / "a"), (0, 0))
+    opened = convert(folder, tmp_path / "b", openings=["wrist"])
+    assert not touches(opened, (0, 0)) and touches(opened, (0.06, 0), 0.005)
+
+
+def test_a_plate_without_openings_stays_one_shape(tmp_path):
+    folder = hook_robot(tmp_path, [trimesh.creation.box((0.3, 0.02, 0.3)), trimesh.creation.cylinder(0.1, 0.05)])
+    assert len(openings.shapes(folder / "model_2.glb").soups) == 2
+
+
 def test_only_the_shapes_of_the_chosen_part_change(tmp_path):
     before, after = (convert(COUPLED, tmp_path / str(i), openings=o) for i, o in enumerate(([], ["wrist"])))
     a, b = load(before)[0], load(after)[0]
