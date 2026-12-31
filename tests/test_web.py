@@ -133,12 +133,12 @@ X60, NEO = "kraken_x60_brushless_motor", "neo_brushless_motor"
         ([("drivetrain", "kraken_x60_back_cap__wcp_")], "", ["", "", ""]),
         (  # one kind on the whole robot. The empty link isn't a second motor.
             [("drivetrain", X60), (X60, f"!{X60}__1_"), ("drivetrain", f"{X60}_1")],
-            "2 Kraken X60 on the drivetrain",
+            "2 Kraken X60 on the frame",
             ["KrakenX60"] * 3,
         ),
         (  # two kinds: what carries the first stage has both, and nothing carries the last mate but a part with one kind
             [("drivetrain", X60), ("drivetrain", NEO), ("CARRIER", f"{NEO}_1")],
-            "1 Kraken X60 on the drivetrain, 1 REV NEO (V1 or V1.1) on the drivetrain, 1 REV NEO (V1 or V1.1) on PLACE",
+            "1 Kraken X60 on the frame, 1 REV NEO (V1 or V1.1) on the frame, 1 REV NEO (V1 or V1.1) on PLACE",
             ["", "", "Neo"],
         ),
     ],

@@ -147,7 +147,7 @@ def inspect(zip_path: str, config_text: str = "") -> str:
 
 
 def _motors_in(robot, listed: set[str]) -> dict[str, Counter]:
-    """The motors in the CAD, by the mate that carries them, or "" for the drivetrain: {place: {model: how many}}.
+    """The motors in the CAD, by the mate that carries them, or "" for the frame: {place: {model: how many}}.
 
     Onshape also exports empty links that are named after a part, so only links with a shape count.
     """
@@ -174,10 +174,10 @@ def _guess(in_cad: dict[str, Counter], carrier: str) -> str:
 
 
 def _say(in_cad: dict[str, Counter]) -> str:
-    """Like "8 Kraken X60 on the drivetrain, 4 Kraken X60 on wrist", or "" if no motor was recognized."""
+    """Like "8 Kraken X60 on the frame, 4 Kraken X60 on wrist", or "" if no motor was recognized."""
     return ", ".join(
-        f"{count} {MODELS[model]} on {where.removeprefix('j_') or 'the drivetrain'}"
-        for where, motors in sorted(in_cad.items())  # the drivetrain first
+        f"{count} {MODELS[model]} on {where.removeprefix('j_') or 'the frame'}"
+        for where, motors in sorted(in_cad.items())  # the frame first
         for model, count in motors.items()
     )
 
