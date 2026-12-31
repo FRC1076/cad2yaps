@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
             print("  More than four wheels is usually a tank drive. To drive it here: cad2yaps-drive --tank")
     if result.yaps_height:
         print(f"Height: YAPS doesn't read it from robot.xml. After RobotModel.fromMjcf(...), add {result.yaps_height}")
-        print("  It is measured from the robot's lowest part, so it is wrong if you left the wheels out of the CAD.")
+        print("  It is measured from the wheels in your CAD, so it is wrong if you left them out.")
     return 0
 
 
