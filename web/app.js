@@ -50,6 +50,7 @@ let configText = "";
 const list = window.cad2Mechanisms($("mechanisms"), { spins: true, ratios: true }); // mechanisms.js
 let found = null; // what the export says about its mechanisms
 const motors = new Map(); // joint -> what was typed for its motors: { count, model, reduction, diameter, unit }
+let driveModel = null; // the drive motor that the person chose, or null while it is the guess
 let unread = ""; // which file to change, when the ones chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
@@ -113,13 +114,16 @@ async function lookAtExport(box) {
     if (list.show(found)) {
       startOver();
       motors.clear();
+      driveModel = null;
+      $("drive-kind").value = $("drive-reduction").value = "";
     }
     drawMotors();
     settled = typed();
     looked = true;
     count("listed");
     $("mechanisms").hidden = false;
-    $("motors-step").hidden = !found.mates.length;
+    $("motors-step").hidden = false;
+    $("mechanism-motors").hidden = !found.mates.length;
     $("inspect-status").hidden = true;
     $("parts-hint").hidden = found.from_config;
   } catch (e) {
@@ -139,10 +143,29 @@ function drivers() {
   return found.mates.filter((m) => !links[m.joint]?.with);
 }
 
+const motorChoices = () => [...found.motor_models.map(([value, text]) => new Option(text, value)), new Option("Other, or not sure", "")];
+
+function drawDrive() {
+  for (const e of document.querySelectorAll("#motors-box .swerve")) e.hidden = $("drive-kind").value !== "swerve";
+}
+$("drive-kind").onchange = drawDrive;
+$("drive-model").onchange = () => (driveModel = $("drive-model").value);
+
+function chosenDrive() {
+  const kind = $("drive-kind").value;
+  if (!kind) return null;
+  const reduction = Number($("drive-reduction").value);
+  if (!(reduction > 0)) throw new Error("The drivetrain needs its gear reduction, a number above 0. Or set the drivetrain to Not set.");
+  return { kind, reduction, model: $("drive-model").value || null };
+}
+
 function drawMotors() {
-  const guessed = drivers().some((m) => m.motor);
+  const guessed = found.drive_motor || drivers().some((m) => m.motor);
+  $("drive-model").replaceChildren(...motorChoices());
+  $("drive-model").value = driveModel ?? found.drive_motor;
+  drawDrive();
   $("motors-found").hidden = !found.motors_found;
-  $("motors-found").textContent = `Found in your CAD: ${found.motors_found}. ${guessed ? "The motor in each row is guessed from that. Change it if it's wrong." : "There is more than one kind, so choose the motor in each row."}`;
+  $("motors-found").textContent = `Found in your CAD: ${found.motors_found}. ${guessed ? "The motors below are guessed from that. Change them if they're wrong." : "That isn't enough to guess which motor is where, so choose them below."}`;
   $("motor-rows").replaceChildren(...drivers().map((m) => {
     if (!motors.has(m.joint)) motors.set(m.joint, { count: "", reduction: "", diameter: "", unit: "in" });
     const typed = motors.get(m.joint);
@@ -156,7 +179,7 @@ function drawMotors() {
     unit.setAttribute("aria-label", `${m.label}: unit of the diameter`);
     unit.value = typed.unit;
     unit.onchange = () => (typed.unit = unit.value);
-    const model = el("select", {}, ...found.motor_models.map(([value, text]) => new Option(text, value)), new Option("Other, or not sure", ""));
+    const model = el("select", {}, ...motorChoices());
     model.setAttribute("aria-label", `${m.label}: which motor`);
     model.value = typed.model ?? m.motor; // the guess, until the person chooses
     model.onchange = () => (typed.model = model.value);
@@ -201,6 +224,7 @@ function options() {
     spin: list.spinning(),
     leave_out: $("leave-out").value.split(",").map((s) => s.trim()).filter(Boolean),
     robot_mass: mass ? Number(mass) * Number($("mass-unit").value) : null,
+    drive: chosenDrive(),
     motors: chosenMotors(),
   };
 }
@@ -266,11 +290,14 @@ function showResult({ job, name, data, picture }) {
   $("drive").textContent = job.drive;
   $("yaps-height-part").hidden = !job.yaps_height;
   $("yaps-height").textContent = job.yaps_height;
+  $("yaps-drivetrain-part").hidden = !job.drivetrain;
+  $("yaps-drivetrain-change").hidden = !job.drivetrain.includes("(MOTOR)");
+  $("yaps-drivetrain").textContent = job.drivetrain;
   $("yaps-motors-part").hidden = !job.motors.length;
   $("yaps-motor-change").hidden = !job.motors.some((line) => line.includes(" MOTOR, "));
   $("yaps-motors").textContent = job.motors.join(",\n");
-  $("yaps").hidden = !job.yaps_height && !job.motors.length;
-  $("copy-drive").textContent = $("copy-yaps-height").textContent = $("copy-yaps-motors").textContent = "Copy";
+  $("yaps").hidden = !job.yaps_height && !job.drivetrain && !job.motors.length;
+  $("copy-drive").textContent = $("copy-yaps-height").textContent = $("copy-yaps-drivetrain").textContent = $("copy-yaps-motors").textContent = "Copy";
   $("picture").src = url(picture, "image/png");
   $("picture").alt = `${job.robot_name}, as exported`;
   $("weighed").textContent = $("mass-unit").value === "1" ? `${job.mass_kg.toFixed(1)} kg` : `${pounds} lb`;
@@ -283,7 +310,7 @@ function showResult({ job, name, data, picture }) {
   $("result-title").focus({ preventScroll: true });
 }
 
-for (const id of ["drive", "yaps-height", "yaps-motors"]) {
+for (const id of ["drive", "yaps-height", "yaps-drivetrain", "yaps-motors"]) {
   $(`copy-${id}`).onclick = async () => {
     try {
       await navigator.clipboard.writeText($(id).textContent);

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 import mujoco
@@ -165,6 +166,37 @@ def test_without_motors_nothing_mentions_them():
     folder = Path(job["folder"])
     assert job["motors"] == [] and not (folder / "robot-motors.xml").exists()
     assert "robot-motors" not in (folder / "README.txt").read_text(encoding="utf-8")
+
+
+def test_the_drive_motors_get_a_line():
+    plain = build(**OPTIONS)
+    before = (Path(plain["folder"]) / "robot.xml").read_bytes()
+    assert plain["drivetrain"] == "" and "drivetrain in YAPS" not in readme_of(plain)
+    job = build(**OPTIONS, drive={"kind": "swerve", "reduction": 6.75, "model": "KrakenX60"})
+    assert job["drivetrain"] == ".withDriveMotor(DCMotor.getKrakenX60(1)).withGearing(6.75)"
+    assert f"to your RobotSimConfig:\n   {job['drivetrain']}\n" in readme_of(job)
+    assert (Path(job["folder"]) / "robot.xml").read_bytes() == before
+    job = build(**OPTIONS, drive={"kind": "swerve", "reduction": 6.75, "model": None})
+    assert job["drivetrain"] in readme_of(job) and "change MOTOR to your motor" in readme_of(job)
+
+
+@pytest.mark.parametrize(
+    ("in_cad", "model"),
+    [
+        ({}, ""),
+        ({"": Counter(KrakenX60=4), "j_wrist": Counter(Neo=5)}, "KrakenX60"),
+        ({"": Counter(KrakenX60=11, KrakenX44=1), "j_elevator": Counter(KrakenX60=1)}, "KrakenX60"),  # a real robot
+        ({"": Counter(KrakenX60=4, KrakenX44=4)}, ""),  # one drives and one turns, but which?
+        ({"": Counter(KrakenX60=3)}, ""),
+        ({"j_wrist": Counter(KrakenX60=4)}, ""),
+    ],
+)
+def test_the_drive_motor_is_guessed(in_cad, model):
+    assert web._guess_drive(in_cad) == model
+
+
+def readme_of(job: dict) -> str:
+    return (Path(job["folder"]) / "README.txt").read_text(encoding="utf-8")
 
 
 def test_a_drivetrain_is_not_a_rivet():
@@ -368,6 +400,8 @@ def test_spinning_parts_are_guessed_from_their_names(name, spins):
         ({"robot_mass": -1}, "more than 0"),
         ({"motors": {"j_wrist": {"count": 0, "reduction": 3}}}, "more than 0"),
         ({"motors": {"j_elevator_stage1": {"count": 1, "reduction": 3, "radius": 1.8}}}, "too big"),
+        ({"drive": {"kind": "swerve", "reduction": 0}}, "more than 0"),
+        ({"drive": {"kind": "tank", "reduction": 8.45}}, "no tank drive yet"),
         ({"links": {"j_nope": {"with": ""}}}, "j_nope"),
     ],
 )
@@ -399,6 +433,7 @@ def numbers(folder: Path, name: str) -> list[tuple]:
 @pytest.mark.skipif("CAD2YAPS_SITE" not in os.environ, reason="needs a site from scripts/build-web.py")
 def test_the_browser_makes_the_same_robot(tmp_path):
     options = OPTIONS | {"motors": {"j_wrist": {"count": 1, "reduction": 50}}}
+    options["drive"] = {"kind": "swerve", "reduction": 6.75, "model": "Neo"}
     native = build(**options)
     ours = unzip(web.download()[1], tmp_path / "native")
     runner = Path(__file__).with_name("pyodide_runner.mjs")
@@ -407,6 +442,7 @@ def test_the_browser_makes_the_same_robot(tmp_path):
     job = json.loads(subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True).stdout)
     assert "error" not in job, job
     assert job["signals"] == native["signals"] and job["motors"] == native["motors"]
+    assert job["drivetrain"] == native["drivetrain"] != ""
     assert "meshes/" in job["refused"]  # MuJoCo's web build does refuse a broken robot
     theirs = unzip((tmp_path / "web.zip").read_bytes(), tmp_path / "web")
     names = [sorted(p.relative_to(f).as_posix() for p in f.rglob("*")) for f in (ours, theirs)]

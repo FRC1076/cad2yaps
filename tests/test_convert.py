@@ -516,6 +516,40 @@ def test_the_command_can_name_the_motor(tmp_path, capsys):
     assert "MOTOR" not in out
 
 
+@pytest.mark.parametrize(
+    ("spec", "line"),
+    [
+        ("swerve=KrakenX60Foc,6.75", ".withDriveMotor(DCMotor.getKrakenX60Foc(1)).withGearing(6.75)"),
+        ("swerve=neo 1.1,5.9", ".withDriveMotor(DCMotor.getNeo(1)).withGearing(5.9)"),
+        ("swerve=6.75", ".withDriveMotor(MOTOR).withGearing(6.75)"),
+    ],
+)
+def test_the_drive_motors_get_a_line(tmp_path, capsys, spec, line):
+    assert main([str(COUPLED), "-o", str(tmp_path), "--drive", spec]) == 0
+    out = capsys.readouterr().out
+    assert f"  {line}\n" in out and ("change MOTOR to yours" in out) == ("MOTOR" in line)
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        ("swerve", "write it like"),
+        ("swerve=KrakenX60", "write it like"),
+        ("swerve=KrakenX60,6.75,2", "write it like"),
+        ("swerve=Neo3,6.75", "doesn't know the motor 'Neo3'"),
+        ("swerve=0", "more than 0"),
+        ("swerve=nan", "more than 0"),
+        ("tank=CIM,8.45", "no tank drive yet"),
+        ("tank=2xCIM,8.45", "no tank drive yet"),
+        ("mecanum=6", "only swerve"),
+    ],
+)
+def test_drive_mistakes_are_explained(tmp_path, capsys, spec, message):
+    assert main([str(COUPLED), "-o", str(tmp_path / "out"), "--drive", spec]) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
 def test_only_a_known_motor_gets_into_the_java():
     with pytest.raises(ConvertError, match="Choose one of these: KrakenX60, "):
         convert(COUPLED, Path("unused"), motors={"wrist": Motor(1, 50, model="Neo3")})

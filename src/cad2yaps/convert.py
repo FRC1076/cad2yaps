@@ -196,6 +196,25 @@ def _check_motors(components: list[dict], velocity: set[str], motors: dict[str, 
             )
 
 
+def drive_line(kind: str, reduction: float, model: str | None = None) -> str:
+    """The Java that gives YAPS the drivetrain's motors. It isn't part of robot.xml, so ``convert`` doesn't need it.
+
+    YAPS puts the same motor on all four modules, and turns the wheels to their angles at once, without motors.
+    """
+    if kind == "tank":
+        raise ConvertError(
+            "The published YAPS has no tank drive yet, only four-wheel swerve. Leave the drivetrain out."
+        )
+    if kind != "swerve":
+        raise ConvertError(f"The drivetrain is {kind!r}, but YAPS has only swerve.")
+    if model is not None and model not in MODELS:
+        raise ConvertError(f"The drivetrain has the motor {model!r}. Choose one of these: {', '.join(MODELS)}.")
+    if not (math.isfinite(reduction) and reduction > 0):
+        raise ConvertError("The gear reduction of the drivetrain must be more than 0.")
+    motor = f"DCMotor.get{model}(1)" if model else "MOTOR"
+    return f".withDriveMotor({motor}).withGearing({reduction:.9g})"
+
+
 def convert(
     folder: Path,
     out: Path,

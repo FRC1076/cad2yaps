@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
 from cad2yaps import __version__
-from cad2yaps.convert import ConvertError, Motor, convert
+from cad2yaps.convert import ConvertError, Motor, convert, drive_line
 from cad2yaps.motors import MODELS, part_model
 
 WORK = Path("/work/out")
@@ -59,7 +59,7 @@ What is in here
 
 Motor strength in robot.xml is a placeholder: every mechanism follows its slider about equally fast. robot.xml has no drivetrain:
 cad2yaps-drive adds a simple one that pushes the robot around.
-{height}{motors}This file holds your team's CAD, so share it only with people who may see it.
+{height}{drivetrain}{motors}This file holds your team's CAD, so share it only with people who may see it.
 """
 
 YAPS_HEIGHT = """\
@@ -82,6 +82,14 @@ Give RobotModel.fromMjcf(...) robot-motors.xml instead of robot.xml. Pass these 
 {lines}
 The rotor inertia is a guess, 0.00005 kg m^2 for each motor. The whole example is at
 https://github.com/FRC1076/cad2yaps#run-your-own-mechanism-code
+
+"""
+DRIVETRAIN = """\
+
+Your drivetrain in YAPS
+Add this to your RobotSimConfig{change}:
+   {line}
+YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once.
 
 """
 _name = ""
@@ -122,6 +130,7 @@ def inspect(zip_path: str, config_text: str = "") -> str:
         carrier = {m["joint"]: m["rides_on"] for m in found["mates"]}
         found["joints"] = list(carrier)
         found["motor_models"] = list(MODELS.items())
+        found["drive_motor"] = _guess_drive(in_cad)
         if data:
             mates, seen = [], set()
             for joint, entry in (data.get("joints") or {}).items():
@@ -173,6 +182,13 @@ def _guess(in_cad: dict[str, Counter], carrier: str) -> str:
     return ""
 
 
+def _guess_drive(in_cad: dict[str, Counter]) -> str:
+    """The motor that probably drives the wheels, or "". A swerve has four of them on its frame, so a kind with fewer
+    isn't it. The turning motors can be of another kind, so with two kinds left nobody can tell."""
+    kinds = [model for model, count in in_cad.get("", Counter()).items() if count >= 4]
+    return kinds[0] if len(kinds) == 1 else ""
+
+
 def _say(in_cad: dict[str, Counter]) -> str:
     """Like "8 Kraken X60 on the frame, 4 Kraken X60 on wrist", or "" if no motor was recognized."""
     return ", ".join(
@@ -220,8 +236,8 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
     """Build the robot into ``WORK``. Returns JSON: what the page shows, or {"error": ...}.
 
     ``options`` is JSON: ``config`` (text of an uploaded config, or ""), ``name``, ``links`` (cad2ascope's init_text), ``spin``
-    (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null) and ``motors`` (joint ->
-    ``count``, ``reduction``, maybe ``model`` and, for one that slides, ``radius`` in meters).
+    (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null) ``drive`` (``kind``, ``reduction``
+    and maybe ``model`` of the drivetrain, or null) and ``motors`` (joint -> ``count``, ``reduction``, maybe ``model`` and, for one that slides, ``radius`` in meters).
     """
     global _name
     from cad2ascope.build import build as build_folder
@@ -230,6 +246,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
     o, stage = json.loads(options), progress or (lambda _msg: None)
     try:
         shutil.rmtree(WORK, ignore_errors=True)
+        drivetrain = drive_line(**o["drive"]) if o.get("drive") else ""
         text = o.get("config") or starter_config(
             zip_path, (o.get("name") or "").strip(), o.get("links") or {}, o.get("leave_out") or []
         )
@@ -260,6 +277,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
             file=f"{_name}-mujoco.zip",
             height=YAPS_HEIGHT.format(line=result.yaps_height) if result.yaps_height else "",
             robot_for=". For MuJoCo's viewer and cad2yaps-drive" if lines else "",
+            drivetrain=_drivetrain_help(drivetrain) if drivetrain else "",
             motors_file=MOTORS_FILE if lines else "",
             motors=_motors_help(lines) if lines else "",
         )
@@ -273,6 +291,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
                 "signals": result.signals,
                 "notes": moved + result.notes,
                 "yaps_height": result.yaps_height,
+                "drivetrain": drivetrain,
                 "motors": lines,
                 "picture": str(WORK / "picture.png"),
                 "folder": str(robot),
@@ -281,6 +300,11 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         )
     except BaseException as e:  # noqa: BLE001
         return _error(e)
+
+
+def _drivetrain_help(line: str) -> str:
+    change = ", and change MOTOR to your motor, such as DCMotor.getKrakenX60(1)" if "(MOTOR)" in line else ""
+    return DRIVETRAIN.format(line=line, change=change)
 
 
 def _motors_help(lines: list[str]) -> str:

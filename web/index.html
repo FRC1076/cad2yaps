@@ -92,16 +92,27 @@
         <div class="number" aria-hidden="true">4</div>
         <div class="words wide">
           <h2>Add your motors</h2>
-          <p>Only if you want your own robot code to run a mechanism in YAPS. You can skip this and still move everything with sliders, or drive the robot.</p>
+          <p>Only if you want your own robot code to run the robot in YAPS. You can skip this and still move everything with sliders, or drive the robot.</p>
           <details id="motors-box">
             <summary>Set the motors</summary>
-            <p>Fill in the numbers for each mechanism that your code runs, and leave the others without numbers. The CAD doesn't have these numbers, so ask whoever built the gearboxes.</p>
+            <p>Ask whoever built the gearboxes, because the CAD doesn't have most of this.</p>
             <p id="motors-found"></p>
+            <h3>Drivetrain</h3>
+            <div class="drive">
+              <label>Type <select id="drive-kind"><option value="">Not set</option><option value="swerve">Swerve</option><option disabled>Tank (not in YAPS yet)</option></select></label>
+              <label class="swerve">Drive motor <select id="drive-model"></select></label>
+              <label class="swerve">Drive gear reduction <input type="number" id="drive-reduction" min="0" step="any" inputmode="decimal"></label>
+            </div>
+            <p class="small swerve">The gear reduction is the motor turns for one turn of the wheel, such as 6.75. It is on your swerve module's product page. There is nothing to fill in for the turning motors: YAPS doesn't simulate them, and turns the wheels to their angles at once.</p>
+            <div id="mechanism-motors">
+            <h3>Mechanisms</h3>
+            <p>Fill in the numbers for each mechanism that your code runs, and leave the others without numbers.</p>
             <div class="table"><table id="motors">
               <thead><tr><th scope="col">Mechanism</th><th scope="col">How many motors</th><th scope="col">Which motor</th><th scope="col">Gear reduction <small>Motor turns for one turn of the spool, arm or wheel</small></th><th scope="col">Spool, sprocket or pulley diameter <small>Only for parts that slide</small></th></tr></thead>
               <tbody id="motor-rows"></tbody>
             </table></div>
             <p class="small">For a 10:1 gearbox, enter 10. For the diameter, measure where the rope, chain or belt wraps around. For a sprocket or pulley, use the pitch diameter from its product page.</p>
+            </div>
             <p class="small">FOC is a setting in your code, so the CAD can't show it. Choose a motor with FOC only if your code turns it on.</p>
           </details>
         </div>
@@ -171,6 +182,13 @@
             <button type="button" id="copy-yaps-height">Copy</button>
           </div>
           <p>Without it, the robot sits too low or too high, and may drag on the carpet. The number is measured from the wheels in your CAD, so it is wrong if you left them out. <a href="https://github.com/FRC1076/cad2yaps#use-it-in-yaps" target="_blank" rel="noopener">See the whole example</a>.</p>
+          </div>
+          <div class="words" id="yaps-drivetrain-part">
+            <p>For your drivetrain's motors, add this to your <code>RobotSimConfig</code><span id="yaps-drivetrain-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor.getKrakenX60(1)</code></span>:</p>
+            <div>
+              <code class="command" id="yaps-drivetrain" tabindex="0"></code>
+              <button type="button" id="copy-yaps-drivetrain">Copy</button>
+            </div>
           </div>
           <div class="words" id="yaps-motors-part">
             <p>To run your own mechanism code, load <code>robot-motors.xml</code> from the zip instead of <code>robot.xml</code>. Pass these to <code>withMechanisms(...)</code><span id="yaps-motor-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor::getKrakenX60</code></span>:</p>
