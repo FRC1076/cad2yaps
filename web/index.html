@@ -191,7 +191,8 @@
             </div>
           </div>
           <div class="words" id="yaps-motors-part">
-            <p>To run your own mechanism code, load <code>robot-motors.xml</code> from the zip instead of <code>robot.xml</code>. Pass these to <code>withMechanisms(...)</code><span id="yaps-motor-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor::getKrakenX60</code></span>:</p>
+            <p>To run your own mechanism code, load <code>robot-motors.xml</code> from the zip instead of <code>robot.xml</code>. Until your code runs the motors, the mechanism falls and can drag on the floor. To test only driving, load <code>robot.xml</code>.</p>
+            <p>Pass these to <code>withMechanisms(...)</code><span id="yaps-motor-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor::getKrakenX60</code></span>:</p>
             <div>
               <code class="command" id="yaps-motors" tabindex="0"></code>
               <button type="button" id="copy-yaps-motors">Copy</button>
