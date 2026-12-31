@@ -15,7 +15,7 @@ import trimesh
 from scipy.spatial.transform import Rotation
 
 from cad2yaps.cli import main
-from cad2yaps.convert import ConvertError, Motor, convert
+from cad2yaps.convert import YAPS_HAS_TANK, ConvertError, Motor, convert
 
 COUPLED = Path(__file__).parent / "data" / "Robot_coupled"
 
@@ -545,6 +545,50 @@ def test_the_drive_motors_get_a_line(tmp_path, capsys, spec, line):
     ],
 )
 def test_drive_mistakes_are_explained(tmp_path, capsys, spec, message):
+    assert main([str(COUPLED), "-o", str(tmp_path / "out"), "--drive", spec]) == 1
+    assert message in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_students_do_not_see_the_tank_drive_before_yaps_has_it(capsys):
+    assert not YAPS_HAS_TANK  # when a published YAPS has it: delete this test, and say it in the README
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "tank" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("spec", "line"),
+    [
+        ("tank=2xCIM,8.45", ".withDriveMotor(DCMotor.getCIM(1)).withGearing(8.45).withMotorsPerSide(2)"),
+        ("tank=1 x NEO 1.1,10.71", ".withDriveMotor(DCMotor.getNeo(1)).withGearing(10.71).withMotorsPerSide(1)"),
+        ("tank=3,6", ".withDriveMotor(MOTOR).withGearing(6).withMotorsPerSide(3)"),
+    ],
+)
+def test_a_tank_drive_gets_a_line_once_yaps_has_it(tmp_path, capsys, monkeypatch, spec, line):
+    monkeypatch.setattr("cad2yaps.convert.YAPS_HAS_TANK", True)
+    assert main([str(COUPLED), "-o", str(tmp_path), "--drive", spec]) == 0
+    out = capsys.readouterr().out
+    assert f"  {line}\n" in out and ("change MOTOR to yours" in out) == ("MOTOR" in line)
+    assert "to your TankRobotSimConfig" in out and "turning motors" not in out
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        ("tank", "write it like tank=2xCIM"),
+        ("tank=8.45", "write it like tank=2xCIM"),
+        ("tank=CIM,8.45", "write it like tank=2xCIM"),
+        ("tank=2.5xCIM,8.45", "write it like tank=2xCIM"),
+        ("tank=2xCIM,8.45,3", "write it like tank=2xCIM"),
+        ("tank=0xCIM,8.45", "whole number above 0"),
+        ("tank=2xCIM,0", "more than 0"),
+        ("tank=2xNeo3,8.45", "doesn't know the motor 'Neo3'"),
+        ("mecanum=6", "only swerve and tank"),
+    ],
+)
+def test_tank_mistakes_are_explained(tmp_path, capsys, monkeypatch, spec, message):
+    monkeypatch.setattr("cad2yaps.convert.YAPS_HAS_TANK", True)
     assert main([str(COUPLED), "-o", str(tmp_path / "out"), "--drive", spec]) == 1
     assert message in capsys.readouterr().err
     assert not (tmp_path / "out").exists()

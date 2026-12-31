@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
 from cad2yaps import __version__
-from cad2yaps.convert import CHASSIS, ConvertError, Motor, convert, drive_line
+from cad2yaps.convert import CHASSIS, YAPS_HAS_TANK, ConvertError, Motor, convert, drive_line
 from cad2yaps.motors import MODELS, part_model
 
 WORK = Path("/work/out")
@@ -87,9 +87,9 @@ https://github.com/FRC1076/cad2yaps#run-your-own-mechanism-code
 DRIVETRAIN = """\
 
 Your drivetrain in YAPS
-Add this to your RobotSimConfig{change}:
+Add this to your {config}{change}:
    {line}
-YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once.
+{about}
 
 """
 _name = ""
@@ -131,6 +131,7 @@ def inspect(zip_path: str, config_text: str = "") -> str:
         found["joints"] = list(carrier)
         found["motor_models"] = list(MODELS.items())
         found["drive_motor"] = _guess_drive(in_cad)
+        found["tank"] = YAPS_HAS_TANK
         if data:
             mates, seen = [], set()
             for joint, entry in (data.get("joints") or {}).items():
@@ -183,8 +184,8 @@ def _guess(in_cad: dict[str, Counter], carrier: str) -> str:
 
 
 def _guess_drive(in_cad: dict[str, Counter]) -> str:
-    """The motor that probably drives the wheels, or "". A swerve has four of them on its frame, so a kind with fewer
-    isn't it. The turning motors can be of another kind, so with two kinds left nobody can tell."""
+    """The motor that probably drives the wheels, or "". A swerve has four of them on its frame, and so has a
+    tank drive with two on each side, so a kind with fewer isn't it. The turning motors can be of another kind, so with two kinds left nobody can tell."""
     kinds = [model for model, count in in_cad.get("", Counter()).items() if count >= 4]
     return kinds[0] if len(kinds) == 1 else ""
 
@@ -237,8 +238,8 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
 
     ``options`` is JSON: ``config`` (text of an uploaded config, or ""), ``name``, ``links`` (cad2ascope's init_text), ``spin``
     (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null), ``openings`` (joints
-    whose parts keep their openings), ``open_frame`` (whether the chassis does), ``drive`` (``kind``, ``reduction``
-    and maybe ``model`` of the drivetrain, or null) and ``motors`` (joint -> ``count``, ``reduction``, maybe ``model`` and, for one that slides, ``radius`` in meters).
+    whose parts keep their openings), ``open_frame`` (whether the chassis does), ``drive`` (``kind``, ``reduction``,
+    maybe ``model`` and, for a tank drive, ``per_side``, or null) and ``motors`` (joint -> ``count``, ``reduction``, maybe ``model`` and, for one that slides, ``radius`` in meters).
     """
     global _name
     from cad2ascope.build import build as build_folder
@@ -248,6 +249,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
     try:
         shutil.rmtree(WORK, ignore_errors=True)
         drivetrain = drive_line(**o["drive"]) if o.get("drive") else ""
+        tank = bool(drivetrain) and o["drive"]["kind"] == "tank"
         text = o.get("config") or starter_config(
             zip_path, (o.get("name") or "").strip(), o.get("links") or {}, o.get("leave_out") or []
         )
@@ -285,7 +287,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
             file=f"{_name}-mujoco.zip",
             height=YAPS_HEIGHT.format(line=result.yaps_height) if result.yaps_height else "",
             robot_for=". For MuJoCo's viewer and cad2yaps-drive" if lines else "",
-            drivetrain=_drivetrain_help(drivetrain) if drivetrain else "",
+            drivetrain=_drivetrain_help(drivetrain, tank) if drivetrain else "",
             motors_file=MOTORS_FILE if lines else "",
             motors=_motors_help(lines) if lines else "",
         )
@@ -300,6 +302,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
                 "notes": moved + result.notes,
                 "yaps_height": result.yaps_height,
                 "drivetrain": drivetrain,
+                "tank": tank,
                 "motors": lines,
                 "picture": str(WORK / "picture.png"),
                 "folder": str(robot),
@@ -310,9 +313,15 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         return _error(e)
 
 
-def _drivetrain_help(line: str) -> str:
+def _drivetrain_help(line: str, tank: bool) -> str:
     change = ", and change MOTOR to your motor, such as DCMotor.getKrakenX60(1)" if "(MOTOR)" in line else ""
-    return DRIVETRAIN.format(line=line, change=change)
+    about = (
+        "TankRobotSimConfig is for a tank drive. Use it in place of RobotSimConfig."
+        if tank
+        else "YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once."
+    )
+    config = "TankRobotSimConfig" if tank else "RobotSimConfig"
+    return DRIVETRAIN.format(line=line, change=change, config=config, about=about)
 
 
 def _motors_help(lines: list[str]) -> str:

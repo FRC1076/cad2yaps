@@ -39,6 +39,9 @@ ROTOR_INERTIA = 5e-5  # kg m^2 for one motor. A guess: we found no published num
 MAX_RADIUS = 0.15  # m. No FRC spool, sprocket or pulley is bigger, so a bigger number was typed in inches.
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
 WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, so that nothing but our floor touches it
+# TankRobotSimConfig is in YAPS's main branch, but not in 0.12.0. Make this True once a published YAPS has it. The page
+# and the command then offer it, and the README should say so.
+YAPS_HAS_TANK = False
 WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit, like the outer wheels of a tank drive
 WHEEL_GAP = 0.06  # m, more than the two edges of one wheel are apart, less than two wheels
 MIN_WHEEL_LENGTH = 0.04  # m, how long a wheel is where WHEEL_HEIGHT cuts it; a corner or a bolt is shorter
@@ -208,23 +211,27 @@ def _check_openings(components: list[dict], openings: Iterable[str]) -> set[str]
     return openings
 
 
-def drive_line(kind: str, reduction: float, model: str | None = None) -> str:
+def drive_line(kind: str, reduction: float, model: str | None = None, per_side: int | None = None) -> str:
     """The Java that gives YAPS the drivetrain's motors. It isn't part of robot.xml, so ``convert`` doesn't need it.
 
-    YAPS puts the same motor on all four modules, and turns the wheels to their angles at once, without motors.
+    For a ``swerve``, YAPS puts the same motor on all four modules, and turns the wheels to their angles at once, without
+    motors. A ``tank`` has ``per_side`` motors on the gearbox of each side.
     """
-    if kind == "tank":
+    if kind == "tank" and not YAPS_HAS_TANK:
         raise ConvertError(
             "The published YAPS has no tank drive yet, only four-wheel swerve. Leave the drivetrain out."
         )
-    if kind != "swerve":
-        raise ConvertError(f"The drivetrain is {kind!r}, but YAPS has only swerve.")
+    if kind not in ("swerve", "tank"):
+        raise ConvertError(f"The drivetrain is {kind!r}, but YAPS has only swerve{' and tank' * YAPS_HAS_TANK}.")
     if model is not None and model not in MODELS:
         raise ConvertError(f"The drivetrain has the motor {model!r}. Choose one of these: {', '.join(MODELS)}.")
     if not (math.isfinite(reduction) and reduction > 0):
         raise ConvertError("The gear reduction of the drivetrain must be more than 0.")
+    if kind == "tank" and not (isinstance(per_side, int) and per_side > 0):
+        raise ConvertError("A tank drive needs the number of motors on each side, a whole number above 0.")
     motor = f"DCMotor.get{model}(1)" if model else "MOTOR"
-    return f".withDriveMotor({motor}).withGearing({reduction:.9g})"
+    side = f".withMotorsPerSide({per_side})" if kind == "tank" else ""
+    return f".withDriveMotor({motor}).withGearing({reduction:.9g}){side}"
 
 
 def convert(

@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from cad2yaps.convert import ConvertError, Motor, convert, drive_line
+from cad2yaps.convert import YAPS_HAS_TANK, ConvertError, Motor, convert, drive_line
 from cad2yaps.motors import MODELS, find_model
 
 
@@ -59,26 +59,27 @@ def _motors(specs: list[str], rotors: list[str]) -> dict[str, Motor]:
 
 
 def _drive(spec: str) -> str:
-    """``swerve=KrakenX60Foc,6.75`` or ``swerve=6.75``, as the line for YAPS."""
+    """``swerve=KrakenX60Foc,6.75``, ``swerve=6.75``, ``tank=2xCIM,8.45`` or ``tank=2,8.45``, as the line for YAPS."""
     kind, equals, values = spec.partition("=")
-    if equals and kind != "swerve":
-        return drive_line(kind, 1.0)  # which says why not
-    *name, reduction = values.split(",")
+    if equals:
+        drive_line(kind, 1.0, per_side=1)  # which says so if YAPS doesn't have this kind
+    *motor, reduction = values.split(",")
     try:
-        if len(name) > 1:
+        if len(motor) > 1:
             raise ValueError
-        turns = float(reduction)
+        name, turns, per_side = motor[0] if motor else "", float(reduction), None
+        if kind == "tank":
+            count, _, name = name.partition("x")
+            per_side = int(count)
     except ValueError:
+        how = "tank=2xCIM,8.45 (motors on each side," if kind == "tank" else "swerve=KrakenX60,6.75 (the drive motor,"
+        raise ConvertError(f"--drive {spec}: write it like {how} and motor turns for one turn of the wheel).") from None
+    if name and not find_model(name):
         raise ConvertError(
-            f"--drive {spec}: write it like swerve=KrakenX60,6.75 (the drive motor, and motor turns for one turn of the "
-            "wheel)."
-        ) from None
-    if name and not find_model(name[0]):
-        raise ConvertError(
-            f"--drive {spec}: cad2yaps doesn't know the motor {name[0].strip()!r}. Use one of these, or only the gear "
-            f"reduction: {', '.join(MODELS)}."
+            f"--drive {spec}: cad2yaps doesn't know the motor {name.strip()!r}. Use one of these, or leave out its name: "
+            f"{', '.join(MODELS)}."
         )
-    return drive_line(kind, turns, find_model(name[0]) if name else None)
+    return drive_line(kind, turns, find_model(name) if name else None, per_side)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -112,7 +113,9 @@ def main(argv: list[str] | None = None) -> int:
         "--drive",
         metavar="swerve=[MOTOR,]REDUCTION",
         help="print the line that gives YAPS your swerve's drive motors, like swerve=KrakenX60,6.75: the motor of one "
-        "module, and motor turns for one turn of the wheel",
+        "module, and motor turns for one turn of the wheel"
+        + ". For a tank drive, like tank=2xCIM,8.45: the motors on each side, and the same"
+        * YAPS_HAS_TANK,
     )
     p.add_argument(
         "--openings",
@@ -146,9 +149,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {line}")
     if drive:
         change = " and change MOTOR to yours, such as DCMotor.getKrakenX60(1)" if "(MOTOR)" in drive else ""
-        print(f"Drivetrain: in YAPS, add this to your RobotSimConfig{change}")
+        tank = a.drive.startswith("tank")
+        print(f"Drivetrain: in YAPS, add this to your {'TankRobotSimConfig' if tank else 'RobotSimConfig'}{change}")
         print(f"  {drive}")
-        print("  YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once.")
+        if tank:
+            print("  TankRobotSimConfig is for a tank drive. Use it in place of RobotSimConfig.")
+        else:
+            print("  YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once.")
     if result.wheels:
         wide = sum(abs(y) for _, y in result.wheels) / len(result.wheels) * 2
         long = max(x for x, _ in result.wheels) - min(x for x, _ in result.wheels)
