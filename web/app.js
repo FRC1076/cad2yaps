@@ -18,20 +18,23 @@ function startWorker() {
     if (msg.type === "stage") return job.stage(msg.text);
     waiting.delete(msg.id);
     if (msg.type === "done") return job.resolve(msg);
-    if (msg.fatal) stopWorker();
-    job.reject(new Error(msg.message));
+    const error = Object.assign(new Error(msg.message), { download: msg.download });
+    job.reject(error);
+    if (msg.fatal) stopWorker(error);
   };
   worker.onerror = (e) => {
-    const error = new Error(e.message || "This browser could not start the builder. Try a current Chrome, Edge, Firefox or Safari.");
-    stopWorker();
-    for (const job of waiting.values()) job.reject(error);
-    waiting.clear();
+    // Without a message, one of the worker's own files did not load.
+    const text = e.message || "Could not download the builder. Check the network, then try again. If it keeps happening, use a current Chrome, Edge, Firefox or Safari.";
+    stopWorker(Object.assign(new Error(text), { download: !e.message }));
   };
 }
 
-function stopWorker() {
+// Whatever still waits for this worker would never get an answer, so it fails too.
+function stopWorker(error) {
   if (worker) worker.terminate();
   worker = null;
+  for (const job of waiting.values()) job.reject(error);
+  waiting.clear();
 }
 
 function ask(cmd, fields = {}, stage = () => {}) {
@@ -53,7 +56,7 @@ const motors = new Map(); // joint -> what was typed for its motors: { count, mo
 const opened = new Set(); // the joints whose parts keep their openings, and FRAME
 const FRAME = ""; // no joint has this name
 let driveModel = null; // the drive motor that the person chose, or null while it is the guess
-let unread = ""; // which file to change, when the ones chosen now could not be read
+let unread = ""; // what to do first, when the files chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
 let busy = false;
@@ -75,6 +78,9 @@ function showError(error) {
 // config, so the box is the one that changed last.
 function showFileError(error, box) {
   box.after($("file-error"));
+  $("file-error").after($("retry"));
+  $("retry").hidden = !error.download;
+  $("retry").onclick = () => lookAtExport(box);
   $("file-error").textContent = error.message;
   $("file-error").hidden = false;
   $("file-error").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -82,7 +88,7 @@ function showFileError(error, box) {
 
 function refresh() {
   $("build").disabled = busy || !exportFile || !looked;
-  $("build-hint").textContent = unread ? `Choose another ${unread} first.` : exportFile ? "Reading the export first." : "Choose an export zip first.";
+  $("build-hint").textContent = unread || (exportFile ? "Reading the export first." : "Choose an export zip first.");
 }
 
 const typed = () => ({ mass: $("mass").value, "leave-out": $("leave-out").value });
@@ -98,7 +104,7 @@ async function lookAtExport(box) {
   const mine = ++look;
   looked = false;
   unread = "";
-  $("error").hidden = $("file-error").hidden = true;
+  $("error").hidden = $("file-error").hidden = $("retry").hidden = true;
   $("mechanisms").hidden = $("openings-box").hidden = $("motors-step").hidden = true;
   $("leave-out-row").hidden = $("name-row").hidden = !!configText;
   $("config-clear").hidden = !configText;
@@ -134,7 +140,7 @@ async function lookAtExport(box) {
     $("parts-hint").hidden = found.from_config;
   } catch (e) {
     if (mine !== look) return;
-    unread = box === $("drop") ? "export zip" : "config";
+    unread = e.download ? "Click Try again first." : `Choose another ${box === $("drop") ? "export zip" : "config"} first.`;
     $("inspect-status").textContent = "The mechanisms could not be read.";
     showFileError(e, box);
     count("unreadable", e.message);
