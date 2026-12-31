@@ -5,7 +5,7 @@ Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https
 1. **[cad2ascope](https://github.com/FRC1076/cad2ascope)** reads the Onshape export. It finds the moving mechanisms, puts the robot in the WPILib frame, and adds up mass and inertia.
 2. **cad2yaps** (this repo) reads the folder cad2ascope made and writes a MuJoCo model.
 
-Status: **early.** YAPS 0.11.0 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Robot code can't run the mechanisms' motor controllers in YAPS yet.
+Status: **early.** YAPS 0.11.0 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Your own elevator or arm code can run them with [motor voltages](#run-your-own-mechanism-code).
 
 ## In the browser
 
@@ -23,6 +23,8 @@ uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 | --- | --- |
 | `--robot-mass KG` | The robot's real mass. Use it when parts have no material in Onshape, because those parts weigh almost nothing in the export. The missing mass goes into those parts. |
 | `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
+| `--motor SIGNAL=COUNT,REDUCTION[,RADIUS]` | Gives this signal real motors, so that your robot code can run it in YAPS. [How to](#run-your-own-mechanism-code). Repeat it for more than one. |
+| `--rotor-inertia SIGNAL=KG_M2` | The inertia of one motor's rotor, for a signal with `--motor`. Without it, cad2yaps uses a guess and says so. |
 | `--portable` | Puts the meshes in a `meshes` folder and names them relative to `robot.xml`, so you can move or zip the result. The web page always does this. |
 | `--visual` | Adds the colored CAD shapes, for looking at the robot in MuJoCo's viewer. YAPS doesn't need them. |
 
@@ -97,13 +99,63 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 - **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. YAPS has only four-wheel swerve. A tank drive that never steers its wheels slides sideways too easily there. The mass comes from `robot.xml`, so `withMass` has no effect.
 - **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 3 mm.
 - **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.
-- **Robot code** can run the four drive modules in YAPS, but not a mechanism's motor controller yet. Until it can, move mechanisms with `setMotorCommand`.
+- **Robot code** can run the four drive modules in YAPS, and [your mechanisms](#run-your-own-mechanism-code) too.
 - **Works with** game pieces (`withGamePieceCount`), obstacles (`withObstacles`), and season fields made only of rigid walls, boxes and MuJoCo elements.
 - **Doesn't work with** more than one robot, `withField`, `withHeadless`, or a season field with ramps, funnels, nets or bending walls. That includes YAPS's 2026 field, `withSeasonField("rebuilt")`. YAPS stops with an error that gives the reason.
 
+### Run your own mechanism code
+
+With `setMotorCommand`, the mechanism just goes where you say. With `--motor`, your robot code gives the motors a voltage and reads their encoder, as on the real robot. The mechanism has to fight gravity, and it drains the battery.
+
+The CAD doesn't say which motors you have, so tell cad2yaps for each signal: how many motors, how many times they turn for one turn of the drum, and the drum's radius (half of its diameter). The radius is in meters, or give a unit, like `0.9in` or `23mm`. Something that turns, like an arm or a flywheel, has no radius. These numbers are only examples:
+
+```bash
+uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52 --motor elevator=2,10,0.0229 --motor wrist=1,50
+```
+
+It prints a line of Java for each one. Copy it, and change `MOTOR` to your motor. This example ran with this repo's test robot, converted without `--robot-mass`:
+
+```java
+double reduction = 10, drumRadius = 0.0229; // the same numbers as in the command
+MechanismMotor elevator =
+    MechanismMotor.slide("elevator", "j_elevator_stage1", DCMotor::getKrakenX60Foc, 2, 10, Meters.of(0.01145));
+MechanismMotor wrist =
+    MechanismMotor.hinge("wrist", "j_wrist", DCMotor::getKrakenX60Foc, 1, 50);
+
+RobotModel model =
+    RobotModel.fromMjcf(Path.of("out/robot.xml"), "robot")
+        .withOriginHeightMeters(-0.1000); // your robot's number, which cad2yaps prints
+RobotSimConfig config =
+    new RobotSimConfig()
+        .withTrackWidth(Meters.of(0.60))
+        .withRobotModel(model)
+        .withMechanisms(elevator, wrist);
+
+PIDController elevatorPid = new PIDController(60, 0, 0); // volts per meter
+PIDController wristPid = new PIDController(20, 0, 0); // volts per radian
+try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
+  for (int i = 0; i < 150; i++) {
+    double height = elevator.getState().rotorPositionRad() / reduction * drumRadius;
+    double angle = wrist.getState().rotorPositionRad() / 50;
+    elevator.setVoltage(elevatorPid.calculate(height, 0.3));
+    wrist.setVoltage(wristPid.calculate(angle, 0.5));
+    world.simIterate(); // 20 ms
+  }
+  System.out.println(elevator.getState().rotorPositionRad() / reduction * drumRadius); // 0.299
+}
+```
+
+- **YAPS version:** this needs the YAPS 0.11.0 that was published on December 31, 2026 (UTC) or later. An older download has the same number, so run Gradle once with `--refresh-dependencies`.
+- **The last number in the line** can differ from yours. YAPS counts in the movement of one joint, and here the first stage moves half as far as the elevator, so 0.0229 became 0.01145. In your robot code, keep your real numbers.
+- **Directions and zero:** positive volts make the signal rise, and the rotor reads 0 where the signal is 0.
+- **TalonFX or SPARK:** use `withAdapter` in place of `setVoltage`, so that your motor controller's own code runs the motor. YAPS explains it in [MechanismMotor](https://github.com/Yet-Another-Software-Suite/YAPS/blob/1cd5c21/docs/api-reference/mechanism-sim.md).
+- **Current limit:** add `withStatorCurrentLimit`, with the number from your motor controller's settings. Without it, YAPS allows 120 A for each motor.
+- **Rotor inertia:** a motor's rotor is light, but it spins so much faster than the mechanism that it can matter more than the elevator's own weight. We found no published number for FRC motors, so cad2yaps guesses 0.00005 kg m² unless you use `--rotor-inertia`.
+- **`cad2yaps-drive` can't drive a robot with motors.** Convert the robot a second time without `--motor` for that. The web page can't add motors yet.
+
 ## What is not real yet
 
-- **Motors.** The gains and motor inertia are placeholders. Every mechanism follows its command about equally fast, with no limit on force.
+- **Motors.** Without `--motor`, the gains and motor inertia are placeholders: every mechanism follows its command about equally fast, with no limit on force. With it, the motor's strength, speed and current come from WPILib's numbers in YAPS, but the rotor inertia is a guess and there is no friction in the gearbox.
 - **Collision shapes.** Each group is one convex hull, so an intake can't hold a game piece. Mechanisms don't collide with each other or with the chassis.
 - **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving. The bottom 2 cm of the chassis touches only the floor in `robot.xml`, so the CAD's wheels don't drag in a simulator that adds its own.
 

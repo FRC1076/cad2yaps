@@ -9,6 +9,9 @@ cad2ascope component, nested the same way, inside a free-floating body named ``r
 joint: ``q = direction * ratio * (signal - zero_offset)``. Here every joint coordinate is shifted by
 ``gain * zero_offset`` (MuJoCo's ``ref``) and every actuator gets ``gear = 1 / gain``, so an actuator's length IS the
 signal. YAPS writes a command straight to ``ctrl[actuator_id]``, so robot code can send signal values unchanged.
+
+A signal with a ``Motor`` gets a plain ``<motor>`` instead, because YAPS's MechanismMotor works on the joint and wants a
+gear of 1. There the ratio goes into the Java line that ``_yaps_motor`` writes.
 """
 
 from __future__ import annotations
@@ -29,6 +32,8 @@ from scipy.spatial.transform import Rotation
 # a heavy arm and a light hood respond alike. A placeholder for the real motor and controller, like the armatures.
 RESPONSE = 40.0
 ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
+ROTOR_INERTIA = 5e-5  # kg m^2 for one motor. A guess: we found no published number for any FRC motor.
+MAX_DRUM_RADIUS = 0.15  # m. No FRC drum or sprocket is bigger, so a bigger number was typed in inches.
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
 WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, so that nothing but our floor touches it
 WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit, like the outer wheels of a tank drive
@@ -39,6 +44,21 @@ MIN_MASS = 0.001  # kg, the least a body may weigh, so that MuJoCo does not refu
 
 class ConvertError(Exception):
     """A problem the person running the tool can fix. The message says how."""
+
+
+@dataclass(frozen=True)
+class Motor:
+    """The motors that move one signal, which the CAD doesn't say."""
+
+    count: int
+    reduction: float  # motor turns per turn of the drum, arm or roller
+    drum_radius: float | None = None  # m, for a signal in meters
+    rotor_inertia: float | None = None  # kg m^2, of one motor
+
+    @property
+    def turns(self) -> float:
+        """Motor radians per unit of the signal."""
+        return self.reduction / (self.drum_radius or 1.0)
 
 
 @dataclass
@@ -81,6 +101,14 @@ def _quat(r: np.ndarray) -> np.ndarray:
 
 def _gain(c: dict) -> float:
     return float(c["direction"]) * float(c["ratio"])
+
+
+def _forward(c: dict) -> dict:
+    """The same joint, turned around if needed so that it moves in its positive direction when the signal rises."""
+    if _gain(c) > 0:
+        return c
+    limits = c["limits"] and [None if v is None else -v for v in reversed(c["limits"])]
+    return c | {"axis": [-v for v in c["axis"]], "ratio": -c["ratio"], "limits": limits}
 
 
 def _offset(c: dict) -> float:
@@ -140,6 +168,31 @@ def _check_manifest(components: list[dict], velocity: set[str]) -> None:
             raise ConvertError(f"{c['joint']} has no room to move (limits {limits[0]} to {limits[1]}). Fix its limits.")
 
 
+def _check_motors(components: list[dict], velocity: set[str], motors: dict[str, Motor]) -> None:
+    kinds = {}
+    for c in components:
+        kinds.setdefault(c["signal"], c["type"])  # of the joint that gets the motor
+    for signal, m in motors.items():
+        if signal not in kinds:
+            raise ConvertError(f"No signal named {signal}. This robot has: {', '.join(sorted(kinds))}.")
+        if signal in velocity:
+            raise ConvertError(f"{signal} has both --motor and --velocity. A motor can spin too, so use only --motor.")
+        if kinds[signal] == "prismatic" and m.drum_radius is None:
+            raise ConvertError(
+                f"{signal} slides, so its motor also needs the radius of the drum or sprocket in meters."
+            )
+        if kinds[signal] != "prismatic" and m.drum_radius is not None:
+            raise ConvertError(f"{signal} turns, so its motor has no drum radius. Leave it out.")
+        sizes = [v for v in (m.reduction, m.drum_radius, m.rotor_inertia) if v is not None]
+        if m.count < 1 or not all(math.isfinite(v) and v > 0 for v in sizes):
+            raise ConvertError(f"The numbers for the motor of {signal} must all be more than 0.")
+        if m.drum_radius and m.drum_radius > MAX_DRUM_RADIUS:
+            raise ConvertError(
+                f"The drum of {signal} would have a radius of {m.drum_radius:g} m, which is too big. Give the radius, not "
+                "the diameter, in meters or with a unit, like 0.9in."
+            )
+
+
 def convert(
     folder: Path,
     out: Path,
@@ -147,17 +200,19 @@ def convert(
     velocity: Iterable[str] = (),
     visual: bool = False,
     portable: bool = False,
+    motors: dict[str, Motor] | None = None,
 ) -> Result:
     """Write ``robot.xml``, ``signals.json`` and the collision meshes into ``out``.
 
     ``robot_mass`` is the robot's real mass in kg, if the CAD's total is wrong. ``velocity`` names the signals that
     are spun at a speed (rollers, flywheels) instead of moved to a position. ``visual`` adds the colored CAD shapes for
     MuJoCo's viewer; YAPS does not draw anything, so it does not need them. ``portable`` puts the meshes in a
-    ``meshes`` folder and names them from robot.xml's own folder, so the result can be moved or zipped.
+    ``meshes`` folder and names them from robot.xml's own folder, so the result can be moved or zipped. ``motors`` gives
+    signals a motor that robot code runs with a voltage in YAPS, instead of an actuator that follows a command.
 
     Under Pyodide there is no ``mujoco`` package, so there the web page opens the model with MuJoCo's own web build.
     """
-    folder, out, velocity = Path(folder), Path(out).resolve(), set(velocity)
+    folder, out, velocity, motors = Path(folder), Path(out).resolve(), set(velocity), motors or {}
     try:
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -166,6 +221,8 @@ def convert(
         ) from None
     components = manifest["components"]
     _check_manifest(components, velocity)
+    _check_motors(components, velocity, motors)
+    components = [_forward(c) if c["signal"] in motors else c for c in components]
 
     base = _group(manifest["base"], "robot", np.eye(4))
     groups = [base]
@@ -226,6 +283,8 @@ def convert(
                 elements[above], "body", name=g.name, pos=_text(local[:3, 3]), quat=_text(_quat(local[:3, :3]))
             )
             _joint(element, c, notes)
+            if c["signal"] in motors:  # _actuators gives the joint with the motor its rotors
+                element.find("joint").set("armature", "0")
         elements.append(element)
         i6 = g.inertia[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
         ET.SubElement(element, "inertial", pos=_text(g.center), mass=_text([g.mass]), fullinertia=_text(i6))
@@ -261,7 +320,12 @@ def convert(
         by_signal.setdefault(c["signal"], []).append(c)
     _couple(root, by_signal)
     inertias = _signal_inertias(groups, by_signal)
-    signals = _actuators(root, by_signal, inertias, velocity)
+    signals = _actuators(root, by_signal, inertias, velocity, motors)
+    if guessed := [s for s, m in motors.items() if m.rotor_inertia is None]:
+        notes.append(
+            f"The rotor inertia for {', '.join(guessed)} is a guess, {ROTOR_INERTIA:g} kg m^2 for each motor. It changes "
+            "how fast the mechanism speeds up. If you know the real number, pass --rotor-inertia."
+        )
 
     if portable:
         for mesh in asset.iter("mesh"):
@@ -460,7 +524,11 @@ def _signal_range(comps: list[dict]) -> list[float] | None:
 
 
 def _actuators(
-    root: ET.Element, by_signal: dict[str, list[dict]], inertias: dict[str, float], velocity: set[str]
+    root: ET.Element,
+    by_signal: dict[str, list[dict]],
+    inertias: dict[str, float],
+    velocity: set[str],
+    motors: dict[str, Motor],
 ) -> list[dict]:
     if not by_signal:
         return []
@@ -468,6 +536,9 @@ def _actuators(
     signals = []
     for actuator_id, (signal, comps) in enumerate(by_signal.items()):
         leader = comps[0]
+        if signal in motors:
+            signals.append(_motor(root, actuator, actuator_id, signal, comps, motors[signal]))
+            continue
         inertia, spin = inertias[signal], signal in velocity
         common = {"name": signal, "joint": leader["joint"], "gear": _text([1 / _gain(leader)])}
         limits = None if spin else _signal_range(comps)
@@ -492,3 +563,41 @@ def _actuators(
             }
         )
     return signals
+
+
+def _motor(
+    root: ET.Element, actuator: ET.Element, actuator_id: int, signal: str, comps: list[dict], motor: Motor
+) -> dict:
+    """A plain <motor> on the signal's first joint, with the rotors' inertia as that joint feels it.
+
+    Without the rotors, YAPS's 1 ms steps are too long for a strong motor on a light mechanism, and it shakes.
+    """
+    leader = comps[0]
+    ET.SubElement(actuator, "motor", name=signal, joint=leader["joint"])
+    turns = motor.turns / _gain(leader)  # motor radians per meter or radian of this joint
+    rotors = motor.count * (motor.rotor_inertia or ROTOR_INERTIA) * turns**2
+    root.find(f".//joint[@name='{leader['joint']}'][@armature]").set("armature", _text([rotors]))
+    return {
+        "actuator_id": actuator_id,
+        "signal": signal,
+        "command": "motor",
+        "units": "N" if leader["type"] == "prismatic" else "N m",
+        "range": None,
+        "start": 0.0,
+        "joints": [c["joint"] for c in comps],
+        "yaps_motor": _yaps_motor(signal, leader, motor),
+    }
+
+
+def _yaps_motor(signal: str, leader: dict, motor: Motor) -> str:
+    """The Java that connects the motor in YAPS. MOTOR is for the student to fill in.
+
+    YAPS counts in this joint's movement. If the signal moves it by only part of its own, like one stage of a cascade
+    elevator, that ratio is in the last number.
+    """
+    names = f"{json.dumps(signal)}, {json.dumps(leader['joint'])}, MOTOR, {motor.count}"
+    if leader["type"] == "prismatic":
+        return (
+            f"MechanismMotor.slide({names}, {motor.reduction:.9g}, Meters.of({motor.drum_radius * _gain(leader):.9g}))"
+        )
+    return f"MechanismMotor.hinge({names}, {motor.reduction / _gain(leader):.9g})"
