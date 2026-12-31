@@ -5,7 +5,7 @@ Turn an Onshape robot into a [MuJoCo](https://mujoco.org) robot for [YAPS](https
 1. **[cad2ascope](https://github.com/FRC1076/cad2ascope)** reads the Onshape export. It finds the moving mechanisms, puts the robot in the WPILib frame, and adds up mass and inertia.
 2. **cad2yaps** (this repo) reads the folder cad2ascope made and writes a MuJoCo model.
 
-Status: **early.** YAPS 0.11.0 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Your own elevator or arm code can run them with [motor voltages](#run-your-own-mechanism-code).
+Status: **early.** YAPS 0.12.0 can load the robot, drive it and move its mechanisms ([how to](#use-it-in-yaps)). Your own elevator or arm code can run them with [motor voltages](#run-your-own-mechanism-code).
 
 ## In the browser
 
@@ -75,7 +75,7 @@ It opens the viewer and a small control window that lists the controls, which ma
 
 ## Use it in YAPS
 
-This describes YAPS [0.11.0](https://github.com/Yet-Another-Software-Suite/YAPS/tree/4ba4df0) and its `SimWorld` class. YAPS is still changing quickly, so names may differ in other versions. The example ran against 0.11.0 with this repo's test robot, which has a two-stage elevator and a wrist:
+This describes YAPS [0.12.0](https://github.com/Yet-Another-Software-Suite/YAPS/tree/02ccb52) and its `SimWorld` class. YAPS is still changing quickly, so names may differ in other versions. The examples ran against 0.12.0 with this repo's test robot, which has a two-stage elevator and a wrist:
 
 ```java
 RobotModel model =
@@ -91,17 +91,18 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
   for (int i = 0; i < 100; i++) {
     world.simIterate(); // 20 ms
   }
-  System.out.println(robot.getJointPosition("j_elevator_stage1")); // 0.147
+  System.out.println(robot.getJointPosition("j_elevator_stage1")); // 0.145
 }
 ```
 
 - **The height** tells YAPS how far the robot's origin is above the carpet when its wheels touch. YAPS doesn't read it from `robot.xml`, and uses 0 if you leave it out. The robot then sits too low or too high, with no error, and one that sits too low can drag on the carpet and barely move. cad2yaps prints the line to copy, and the web page shows it. If you see no line, the height is 0 and you don't need one. The number is negative when the origin is below the wheels, as in this test robot. It is measured from the wheels in your CAD, so it is wrong if you left them out. If a mechanism hangs lower than the wheels, it is measured from that.
 - **Your drivetrain** goes in `RobotSimConfig`: wheels, motors, gearing and current limits. For the drive motors, cad2yaps can print the line to add: `--drive swerve=KrakenX60Foc,6.75` gives `.withDriveMotor(DCMotor.getKrakenX60Foc(1)).withGearing(6.75)`. The number is the motor turns for one turn of the wheel. The motors are [the same as for mechanisms](#run-your-own-mechanism-code). Without this line, YAPS uses exactly these: a Kraken X60 with FOC and 6.75. YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once. YAPS has only four-wheel swerve. A tank drive that never steers its wheels slides sideways too easily there. The mass comes from `robot.xml`, so `withMass` has no effect.
-- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags 3 mm.
+- **Commands** are signal values, the same numbers your robot code uses. Ratios, directions and zero offsets are already built in. `signals.json` lists the signals and their joints. A joint can move less than its signal: here each of the two stages moves half of the 0.3 m, and sags about 5 mm.
 - **Starting values:** send each signal's `start` value before the first step. MuJoCo starts every command at 0, so a mechanism with a zero offset would move to 0 on its own.
 - **Robot code** can run the four drive modules in YAPS, and [your mechanisms](#run-your-own-mechanism-code) too.
-- **Works with** game pieces (`withGamePieceCount`), obstacles (`withObstacles`), and season fields made only of rigid walls, boxes and MuJoCo elements.
-- **Doesn't work with** more than one robot, `withField`, `withHeadless`, or a season field with ramps, funnels, nets or bending walls. That includes YAPS's 2026 field, `withSeasonField("rebuilt")`. YAPS stops with an error that gives the reason.
+- **Works with** game pieces (`withGamePieceCount`), obstacles (`withObstacles`) and every field, such as the 2026 field with `withSeasonField("rebuilt")`.
+- **Doesn't work with** more than one robot, or `withHeadless`. YAPS stops with an error that gives the reason.
+- **Climbing:** the 2026 Towers are solid boxes unless you ask for steel rungs with [`ClimbDetail.HIGH_FIDELITY`](https://github.com/Yet-Another-Software-Suite/YAPS/blob/02ccb52/docs/api-reference/arena-field-config.md#climbdetail). Give the mechanism that lifts the robot [its real motors](#run-your-own-mechanism-code). Without them, it can be far stronger or weaker than yours. In our test, a robot that climbed with a 120 A limit stayed on the floor with 40 A. YAPS has no ratchet, so a robot that hung on its motors fell when they got 0 volts. Read about [collision shapes and bumpers](#what-is-not-real-yet) before you trust a climb.
 
 ### Run your own mechanism code
 
@@ -145,10 +146,10 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 }
 ```
 
-- **YAPS version:** this needs the YAPS 0.11.0 that was published on December 31, 2026 (UTC) or later. An older download has the same number, so run Gradle once with `--refresh-dependencies`.
+- **YAPS version:** this needs YAPS 0.12.0 or later.
 - **The last number in the line** can differ from yours. YAPS counts in the movement of one joint, and here the first stage moves half as far as the elevator, so 0.0229 became 0.01145. In your robot code, keep your real numbers.
 - **Directions and zero:** positive volts make the signal rise, and the rotor reads 0 where the signal is 0.
-- **TalonFX or SPARK:** use `withAdapter` in place of `setVoltage`, so that your motor controller's own code runs the motor. YAPS explains it in [MechanismMotor](https://github.com/Yet-Another-Software-Suite/YAPS/blob/1cd5c21/docs/api-reference/mechanism-sim.md).
+- **TalonFX or SPARK:** use `withAdapter` in place of `setVoltage`, so that your motor controller's own code runs the motor. YAPS explains it in [MechanismMotor](https://github.com/Yet-Another-Software-Suite/YAPS/blob/02ccb52/docs/api-reference/mechanism-sim.md).
 - **Current limit:** add `withStatorCurrentLimit`, with the number from your motor controller's settings. Without it, YAPS allows 120 A for each motor.
 - **Rotor inertia:** a motor's rotor is light, but it spins so much faster than the mechanism that it can matter more than the elevator's own weight. We found no published number for FRC motors, so cad2yaps guesses 0.00005 kg m² unless you use `--rotor-inertia`.
 - **`cad2yaps-drive` can't drive a robot with motors.** Convert the robot a second time without `--motor` for that.
@@ -157,7 +158,8 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 ## What is not real yet
 
 - **Motors.** Without `--motor`, the gains and motor inertia are placeholders: every mechanism follows its command about equally fast, with no limit on force. With it, the motor's strength, speed and current come from WPILib's numbers in YAPS, but the rotor inertia is a guess and there is no friction in the gearbox.
-- **Collision shapes.** Each group is one convex hull, so an intake can't hold a game piece. Mechanisms don't collide with each other or with the chassis.
+- **Collision shapes.** The chassis is one solid shape, and so is each mechanism, as if wrapped tightly in plastic. That fills every gap and opening. An intake can't hold a game piece, a hook can't go around a bar, and something that should swing in over the frame hits an invisible wall. Mechanisms don't collide with each other or with the chassis.
+- **Bumpers.** They are there only if they are in your CAD. Without them, the robot fits through gaps that the real one may not.
 - **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving. The bottom 2 cm of the chassis touches only the floor in `robot.xml`, so the CAD's wheels don't drag in a simulator that adds its own.
 
 ## The web page
