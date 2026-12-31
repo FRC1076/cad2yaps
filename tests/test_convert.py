@@ -140,6 +140,41 @@ def test_missing_mass_goes_to_parts_without_material(tmp_path):
     assert b.body("j_wrist").mass[0] - a.body("j_wrist").mass[0] == pytest.approx(50 - before.mass_kg)
 
 
+def test_missing_mass_goes_where_those_parts_are(tmp_path):
+    """A light launcher high up has a material, and the battery under it does not, like FIRST's 2026 Kitbot."""
+    battery = {"plausible_kg": 6.0, "center_of_mass": [-0.2, 0.0, 0.1], "inertia": (np.eye(3) * 0.03).tolist()}
+
+    def edit(m):
+        m["base"]["mass"] |= {"parts_without_material": 1, "volume_without_material_m3": 0.002}
+        m["base"]["mass"]["without_material"] = battery
+        m["components"][2]["mass"] |= {"parts_without_material": 0, "volume_without_material_m3": 0.0}
+
+    folder = edited(tmp_path / "a", edit)
+    base = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["base"]["mass"]
+    before = convert(folder, tmp_path / "b")
+    after = convert(folder, tmp_path / "c", robot_mass=before.mass_kg + 3)  # half of what fits there
+    model = load(after)[0]
+    was, center = base["mass_kg"], np.array(base["center_of_mass"])
+    want = (was * center + 3 * np.array(battery["center_of_mass"])) / (was + 3)
+    body = model.body("robot")
+    assert after.mass_kg == pytest.approx(before.mass_kg + 3) and body.mass[0] == pytest.approx(was + 3)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    np.testing.assert_allclose(data.body("robot").xipos - data.body("robot").xpos, want, atol=1e-6)
+    d1, d2 = center - want, np.array(battery["center_of_mass"]) - want
+    parallel = [m * (d @ d * np.eye(3) - np.outer(d, d)) for m, d in ((was, d1), (3, d2))]
+    inertia = np.array(base["inertia"]) + np.eye(3) * 0.015 + sum(parallel)
+    axes = data.body("robot").ximat.reshape(3, 3)
+    np.testing.assert_allclose(axes @ np.diag(body.inertia) @ axes.T, inertia, atol=1e-6)
+
+    # More than fits there makes everything else heavier too, by the same factor.
+    heavy = convert(folder, tmp_path / "d", robot_mass=2 * (before.mass_kg + 6))
+    model = load(heavy)[0]
+    wrist = load(before)[0].body("j_wrist").mass[0]
+    assert model.body("robot").mass[0] == pytest.approx(2 * (was + 6))
+    assert model.body("j_wrist").mass[0] == pytest.approx(2 * wrist)
+
+
 def test_a_lighter_robot_is_scaled_alike(tmp_path):
     model = load(convert(COUPLED, tmp_path, robot_mass=10))[0]
     manifest = json.loads((COUPLED / "manifest.json").read_text(encoding="utf-8"))
