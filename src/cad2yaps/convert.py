@@ -33,6 +33,7 @@ from scipy.spatial.transform import Rotation
 RESPONSE = 40.0
 ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
 ROTOR_INERTIA = 5e-5  # kg m^2 for one motor. A guess: we found no published number for any FRC motor.
+MAX_DRUM_RADIUS = 0.15  # m. No FRC drum or sprocket is bigger, so a bigger number was typed in inches.
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
 WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, so that nothing but our floor touches it
 WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit, like the outer wheels of a tank drive
@@ -185,6 +186,11 @@ def _check_motors(components: list[dict], velocity: set[str], motors: dict[str, 
         sizes = [v for v in (m.reduction, m.drum_radius, m.rotor_inertia) if v is not None]
         if m.count < 1 or not all(math.isfinite(v) and v > 0 for v in sizes):
             raise ConvertError(f"The numbers for the motor of {signal} must all be more than 0.")
+        if m.drum_radius and m.drum_radius > MAX_DRUM_RADIUS:
+            raise ConvertError(
+                f"The drum of {signal} would have a radius of {m.drum_radius:g} m, which is too big. Give the radius, not "
+                "the diameter, in meters or with a unit, like 0.9in."
+            )
 
 
 def convert(

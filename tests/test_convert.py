@@ -432,7 +432,13 @@ def run_motors(result, goals, seconds=3.0, powered=True):
     return ends, most, lambda manifest: body_poses(model, data, manifest)
 
 
-@pytest.mark.parametrize("edit", [lambda m: None, awkward])
+def reversed_stages(m):
+    """Both stages point down in the CAD, and the elevator is exported at 0.1 m."""
+    for c in m["components"][:2]:
+        c |= {"axis": [0, 0, -1], "direction": -1, "limits": [-0.7, 0.0], "zero_offset": 0.1}
+
+
+@pytest.mark.parametrize("edit", [lambda m: None, awkward, reversed_stages])
 def test_motors_reach_signal_values(tmp_path, edit):
     folder = edited(tmp_path, edit)
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
@@ -487,6 +493,12 @@ def test_other_signals_keep_their_actuators(tmp_path):
     assert [s["command"] for s in result.signals] == ["motor", "position"]
 
 
+@pytest.mark.parametrize("radius", ["0.02286", "0.02286m", "22.86mm", "0.9in", "0.9 in"])
+def test_a_drum_radius_can_have_a_unit(tmp_path, capsys, radius):
+    assert main([str(COUPLED), "-o", str(tmp_path), "--motor", f"elevator=2,10,{radius}"]) == 0
+    assert "MOTOR, 2, 10, Meters.of(0.01143))" in capsys.readouterr().out
+
+
 def test_motors_from_the_command_line(tmp_path, capsys):
     args = [str(COUPLED), "-o", str(tmp_path), "--motor", "elevator=2,10,0.0229", "--rotor-inertia", "elevator=6e-5"]
     assert main(args) == 0
@@ -503,6 +515,8 @@ def test_motors_from_the_command_line(tmp_path, capsys):
         (["--motor", "elevator=1,10,0.02,3"], "write it like"),
         (["--motor", "elevator=1,10"], "needs the radius"),
         (["--motor", "wrist=1,10,0.02"], "no drum radius"),
+        (["--motor", "elevator=2,10,1.8"], "too big"),  # inches, or a diameter
+        (["--motor", "elevator=2,10,1ft"], "write it like"),
         (["--motor", "wrist=0,10"], "more than 0"),
         (["--motor", "wrist=1,nan"], "more than 0"),
         (["--motor", "wrist=1,10", "--rotor-inertia", "wrist=0"], "more than 0"),

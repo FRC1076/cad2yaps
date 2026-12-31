@@ -11,6 +11,14 @@ from pathlib import Path
 from cad2yaps.convert import ConvertError, Motor, convert
 
 
+def _meters(text: str) -> float:
+    """``0.0229``, ``0.0229m``, ``22.9mm`` or ``0.9in``."""
+    for unit, size in (("in", 0.0254), ("mm", 0.001), ("m", 1.0)):
+        if text.strip().endswith(unit):
+            return float(text.strip().removesuffix(unit)) * size
+    return float(text)
+
+
 def _motors(specs: list[str], rotors: list[str]) -> dict[str, Motor]:
     """``elevator=2,10,0.0229`` and ``elevator=6e-5``, by signal."""
     inertia, motors = {}, {}
@@ -26,11 +34,13 @@ def _motors(specs: list[str], rotors: list[str]) -> dict[str, Motor]:
             count, reduction, *radius = values.split(",")
             if not signal or len(radius) > 1:
                 raise ValueError
-            motor = Motor(int(count), float(reduction), float(radius[0]) if radius else None, inertia.pop(signal, None))
+            motor = Motor(
+                int(count), float(reduction), _meters(radius[0]) if radius else None, inertia.pop(signal, None)
+            )
         except ValueError:
             raise ConvertError(
-                f"--motor {spec}: write it like elevator=2,10,0.0229 (motors, motor turns per turn of the drum, drum "
-                "radius in meters), or wrist=1,50 for something that turns."
+                f"--motor {spec}: write it like elevator=2,10,0.9in (motors, motor turns per turn of the drum, drum "
+                "radius), or wrist=1,50 for something that turns."
             ) from None
         if signal in motors:
             raise ConvertError(f"{signal} has two --motor options. Motors on one gearbox are one, with a higher count.")
@@ -56,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         metavar="SIGNAL=COUNT,REDUCTION[,RADIUS]",
         help="give this signal real motors for robot code in YAPS: how many, motor turns per turn of the drum or arm, "
-        "and for a signal in meters the drum's radius in meters (repeatable)",
+        "and for a signal in meters the drum's radius, in meters or like 0.9in (repeatable)",
     )
     p.add_argument(
         "--rotor-inertia",

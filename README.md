@@ -107,7 +107,7 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 
 With `setMotorCommand`, the mechanism just goes where you say. With `--motor`, your robot code gives the motors a voltage and reads their encoder, as on the real robot. The mechanism has to fight gravity, and it drains the battery.
 
-The CAD doesn't say which motors you have, so tell cad2yaps for each signal: how many motors, how many times they turn for one turn of the drum, and the drum's radius in meters. Something that turns, like an arm or a flywheel, has no radius. These numbers are only examples:
+The CAD doesn't say which motors you have, so tell cad2yaps for each signal: how many motors, how many times they turn for one turn of the drum, and the drum's radius (half of its diameter). The radius is in meters, or give a unit, like `0.9in` or `23mm`. Something that turns, like an arm or a flywheel, has no radius. These numbers are only examples:
 
 ```bash
 uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52 --motor elevator=2,10,0.0229 --motor wrist=1,50
