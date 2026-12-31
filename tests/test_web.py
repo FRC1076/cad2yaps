@@ -78,6 +78,37 @@ def test_the_page_and_the_zip_give_the_height_for_yaps(monkeypatch):
     assert "YAPS" not in (Path(job["folder"]) / "README.txt").read_text(encoding="utf-8")
 
 
+def test_motors_get_a_robot_file_of_their_own(tmp_path):
+    first, second = json.loads(web.inspect(str(EXPORT)))["stages"][0]["joints"]
+    links = {first: {"with": "", "ratio": 0.5}, second: {"with": first, "ratio": 0.5}, "j_wrist": {"with": ""}}
+    linked = Path(build(**OPTIONS, links=links, spin=["j_wrist"])["folder"])
+    before = (linked / "robot.xml").read_bytes(), (linked / "signals.json").read_bytes()
+    motors = {
+        first: {"count": 2, "reduction": 10, "drum_radius": 1.8 / 2 * 0.0254},
+        "j_wrist": {"count": 1, "reduction": 3},
+    }
+    job = build(**OPTIONS, links=links, spin=["j_wrist"], motors=motors)
+    assert job["motors"] == [  # the diameter is of the drum that moves the whole elevator, and one stage moves half
+        f'MechanismMotor.slide("elevator", "{first}", MOTOR, 2, 10, Meters.of(0.01143))',
+        'MechanismMotor.hinge("wrist", "j_wrist", MOTOR, 1, 3)',
+    ]
+    robot = unzip(web.download()[1], tmp_path / "zip")
+    assert ((robot / "robot.xml").read_bytes(), (robot / "signals.json").read_bytes()) == before
+    Driver(robot)  # so cad2yaps-drive still works
+    model = mujoco.MjModel.from_xml_path(str(robot / "robot-motors.xml"))
+    assert model.body_mass.sum() == pytest.approx(50)
+    assert not model.actuator_biasprm.any() and (model.actuator_gear[:, 0] == 1).all()
+    readme = (robot / "README.txt").read_text(encoding="utf-8")
+    assert "- robot-motors.xml" in readme and all(f"   {line}\n" in readme for line in job["motors"])
+
+
+def test_without_motors_nothing_mentions_them():
+    job = build(**OPTIONS, motors={})
+    folder = Path(job["folder"])
+    assert job["motors"] == [] and not (folder / "robot-motors.xml").exists()
+    assert "robot-motors" not in (folder / "README.txt").read_text(encoding="utf-8")
+
+
 def test_a_drivetrain_is_not_a_rivet():
     folder = Path(build()["folder"])
     assert (folder / "meshes" / "base.stl").is_file()
@@ -277,6 +308,8 @@ def test_spinning_parts_are_guessed_from_their_names(name, spins):
         ({"config": "robot: ["}, "not valid YAML"),
         ({"config": "robot: 5"}, "the config"),
         ({"robot_mass": -1}, "more than 0"),
+        ({"motors": {"j_wrist": {"count": 0, "reduction": 3}}}, "more than 0"),
+        ({"motors": {"j_elevator_stage1": {"count": 1, "reduction": 3, "drum_radius": 1.8}}}, "too big"),
         ({"links": {"j_nope": {"with": ""}}}, "j_nope"),
     ],
 )
@@ -293,10 +326,10 @@ def test_a_file_that_is_not_an_export(tmp_path):
         assert "not a readable zip" in json.loads(reply)["error"]
 
 
-def numbers(folder: Path) -> list[tuple]:
-    """robot.xml as (tag, key, words), with numbers as floats."""
+def numbers(folder: Path, name: str) -> list[tuple]:
+    """A robot file as (tag, key, words), with numbers as floats."""
     out = []
-    for e in ET.parse(folder / "robot.xml").iter():
+    for e in ET.parse(folder / name).iter():
         for key, value in e.attrib.items():
             try:
                 out.append((e.tag, key, [float(v) for v in value.split()]))
@@ -307,19 +340,22 @@ def numbers(folder: Path) -> list[tuple]:
 
 @pytest.mark.skipif("CAD2YAPS_SITE" not in os.environ, reason="needs a site from scripts/build-web.py")
 def test_the_browser_makes_the_same_robot(tmp_path):
-    native = build(**OPTIONS)
+    options = OPTIONS | {"motors": {"j_wrist": {"count": 1, "reduction": 50}}}
+    native = build(**options)
     ours = unzip(web.download()[1], tmp_path / "native")
     runner = Path(__file__).with_name("pyodide_runner.mjs")
     site = Path(os.environ["CAD2YAPS_SITE"]).resolve()
-    args = ["node", runner, site, EXPORT, json.dumps(OPTIONS), tmp_path / "web.zip"]
+    args = ["node", runner, site, EXPORT, json.dumps(options), tmp_path / "web.zip"]
     job = json.loads(subprocess.run(args, check=True, stdout=subprocess.PIPE, text=True).stdout)
     assert "error" not in job, job
-    assert job["signals"] == native["signals"]
+    assert job["signals"] == native["signals"] and job["motors"] == native["motors"]
     assert "meshes/" in job["refused"]  # MuJoCo's web build does refuse a broken robot
     theirs = unzip((tmp_path / "web.zip").read_bytes(), tmp_path / "web")
     names = [sorted(p.relative_to(f).as_posix() for p in f.rglob("*")) for f in (ours, theirs)]
     assert names[0] == names[1]
-    for (tag, key, a), (tag2, key2, b) in zip(numbers(ours), numbers(theirs), strict=True):
+    files = ("robot.xml", "robot-motors.xml")
+    ours, both = ([row for name in files for row in numbers(f, name)] for f in (ours, theirs))
+    for (tag, key, a), (tag2, key2, b) in zip(ours, both, strict=True):
         assert (tag, key) == (tag2, key2)
         if isinstance(a, str):
             assert a == b

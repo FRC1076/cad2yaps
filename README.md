@@ -151,7 +151,8 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 - **TalonFX or SPARK:** use `withAdapter` in place of `setVoltage`, so that your motor controller's own code runs the motor. YAPS explains it in [MechanismMotor](https://github.com/Yet-Another-Software-Suite/YAPS/blob/1cd5c21/docs/api-reference/mechanism-sim.md).
 - **Current limit:** add `withStatorCurrentLimit`, with the number from your motor controller's settings. Without it, YAPS allows 120 A for each motor.
 - **Rotor inertia:** a motor's rotor is light, but it spins so much faster than the mechanism that it can matter more than the elevator's own weight. We found no published number for FRC motors, so cad2yaps guesses 0.00005 kg m² unless you use `--rotor-inertia`.
-- **`cad2yaps-drive` can't drive a robot with motors.** Convert the robot a second time without `--motor` for that. The web page can't add motors yet.
+- **`cad2yaps-drive` can't drive a robot with motors.** Convert the robot a second time without `--motor` for that.
+- **On the web page,** step 4 asks for the same numbers, with the drum's diameter instead of its radius. The zip then has both robots: `robot.xml` with sliders, for MuJoCo's viewer and `cad2yaps-drive`, and `robot-motors.xml` for YAPS.
 
 ## What is not real yet
 

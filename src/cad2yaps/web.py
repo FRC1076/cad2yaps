@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 from cad2yaps import __version__
-from cad2yaps.convert import ConvertError, convert
+from cad2yaps.convert import ConvertError, Motor, convert
 
 WORK = Path("/work/out")
 MOVED_BACK = "in the wrong place"  # in cad2ascope's warnings about parts and connectors that Onshape's export misplaced
@@ -50,14 +50,14 @@ In MuJoCo's viewer, the sliders under Control move the mechanisms. Press 3 to sh
 
 What is in here
 - robot.xml: the robot, {mass:.1f} kg ({pounds:.0f} lb), on a flat floor
-- meshes: its shapes
+{motors_file}- meshes: its shapes
 - signals.json: for each mechanism, its actuator number, units, range and starting value
 - advantagescope.yaml: the settings used, which you can edit and use again on the page
 - report.md: cad2ascope's report on the export
 
-Motor strength is a placeholder: every mechanism follows its slider about equally fast. robot.xml has no drivetrain:
+Motor strength in robot.xml is a placeholder: every mechanism follows its slider about equally fast. robot.xml has no drivetrain:
 cad2yaps-drive adds a simple one that pushes the robot around.
-{height}This file holds your team's CAD, so share it only with people who may see it.
+{height}{motors}This file holds your team's CAD, so share it only with people who may see it.
 """
 
 YAPS_HEIGHT = """\
@@ -67,6 +67,19 @@ YAPS doesn't read the robot's height from robot.xml. In your robot code, add thi
    {line}
 Without it the robot sits too low or too high, and may drag on the carpet. The number is measured from the wheels in
 your CAD, so it is wrong if you left them out.
+
+"""
+MOTORS_FILE = """\
+- robot-motors.xml: the same robot with your motors, for robot code in YAPS. It has no sliders that hold a position
+"""
+MOTORS = """\
+
+To run your own mechanism code in YAPS
+Give RobotModel.fromMjcf(...) robot-motors.xml instead of robot.xml. Pass these to withMechanisms(...), and change MOTOR
+to your motor, such as DCMotor::getKrakenX60Foc:
+{lines}
+The rotor inertia is a guess, 0.00005 kg m^2 for each motor. The whole example is at
+https://github.com/FRC1076/cad2yaps#run-your-own-mechanism-code
 
 """
 _name = ""
@@ -162,7 +175,8 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
     """Build the robot into ``WORK``. Returns JSON: what the page shows, or {"error": ...}.
 
     ``options`` is JSON: ``config`` (text of an uploaded config, or ""), ``name``, ``links`` (cad2ascope's init_text), ``spin``
-    (joints whose signal is a speed), ``leave_out`` (name patterns) and ``robot_mass`` (kg, or null).
+    (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null) and ``motors`` (joint ->
+    ``count``, ``reduction`` and, for one that slides, ``drum_radius`` in meters).
     """
     global _name
     from cad2ascope.build import build as build_folder
@@ -188,6 +202,8 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         stage("Making the MuJoCo robot")
         velocity = {joints[j]["signal"] for j in o.get("spin") or [] if j in joints}
         result = convert(ascope, robot, o.get("robot_mass"), velocity=velocity, visual=True, portable=True)
+        motors = {joints[j]["signal"]: Motor(**m) for j, m in (o.get("motors") or {}).items() if j in joints}
+        lines = _with_motors(ascope, robot, o.get("robot_mass"), velocity, motors) if motors else []
         shutil.copy(ascope / "report.md", robot / "report.md")
         _name = re.sub(r"[^A-Za-z0-9_-]+", "_", ascope.name.removeprefix("Robot_")).strip("_") or "robot"
         readme = README.format(
@@ -198,6 +214,8 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
             drive=DRIVE,
             file=f"{_name}-mujoco.zip",
             height=YAPS_HEIGHT.format(line=result.yaps_height) if result.yaps_height else "",
+            motors_file=MOTORS_FILE if lines else "",
+            motors=MOTORS.format(lines="\n".join(f"   {line}" for line in lines)) if lines else "",
         )
         (robot / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
         stage("Drawing a picture of it")
@@ -209,6 +227,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
                 "signals": result.signals,
                 "notes": moved + result.notes,
                 "yaps_height": result.yaps_height,
+                "motors": lines,
                 "picture": str(WORK / "picture.png"),
                 "folder": str(robot),
                 "drive": f'{DRIVE} "~/Downloads/{_name}-mujoco.zip"',
@@ -216,6 +235,19 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         )
     except BaseException as e:  # noqa: BLE001
         return _error(e)
+
+
+def _with_motors(
+    ascope: Path, robot: Path, robot_mass: float | None, velocity: set[str], motors: dict[str, Motor]
+) -> list[str]:
+    """Add robot-motors.xml, which shares its meshes with robot.xml. Returns the Java line for each motor.
+
+    robot.xml keeps its sliders, because MuJoCo's viewer and cad2yaps-drive can't hold a mechanism up with a motor.
+    """
+    out = WORK / "motors"
+    result = convert(ascope, out, robot_mass, velocity - set(motors), visual=True, portable=True, motors=motors)
+    shutil.copy(out / "robot.xml", robot / "robot-motors.xml")
+    return [s["yaps_motor"] for s in result.signals if "yaps_motor" in s]
 
 
 def _picture(ascope: Path, manifest: dict) -> None:
