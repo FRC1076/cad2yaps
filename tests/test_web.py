@@ -199,6 +199,21 @@ def test_the_drive_motors_get_a_line():
     assert (Path(job["folder"]) / "robot.xml").read_bytes() == before
     job = build(**OPTIONS, drive={"kind": "swerve", "reduction": 6.75, "model": None})
     assert job["drivetrain"] in readme_of(job) and "change MOTOR to your motor" in readme_of(job)
+    assert not job["tank"]
+
+
+def test_a_tank_drive_gets_its_line_once_yaps_has_it(monkeypatch):
+    drive = {"kind": "tank", "reduction": 8.45, "model": "CIM", "per_side": 2}
+    assert "no tank drive yet" in build(**OPTIONS, drive=drive)["error"]
+    assert json.loads(web.inspect(str(EXPORT)))["tank"] is False  # so the page leaves it greyed out
+    monkeypatch.setattr("cad2yaps.convert.YAPS_HAS_TANK", True)
+    job = build(**OPTIONS, drive=drive)
+    assert job["tank"]
+    assert job["drivetrain"] == ".withDriveMotor(DCMotor.getCIM(1)).withGearing(8.45).withMotorsPerSide(2)"
+    assert f"to your TankRobotSimConfig:\n   {job['drivetrain']}\n" in readme_of(job)
+    assert "turning motors" not in readme_of(job)
+    for wrong in (0, 1.5, None):  # what an empty or odd number field sends
+        assert "whole number above 0" in build(**OPTIONS, drive=drive | {"per_side": wrong})["error"]
 
 
 @pytest.mark.parametrize(

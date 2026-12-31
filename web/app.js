@@ -120,6 +120,7 @@ async function lookAtExport(box) {
       $("openings-box").open = false;
       driveModel = null;
       $("drive-kind").value = $("drive-reduction").value = "";
+      $("drive-per-side").value = 2;
     }
     drawMotors();
     drawOpenings();
@@ -151,7 +152,8 @@ function drivers() {
 const motorChoices = () => [...found.motor_models.map(([value, text]) => new Option(text, value)), new Option("Other, or not sure", "")];
 
 function drawDrive() {
-  for (const e of document.querySelectorAll("#motors-box .swerve")) e.hidden = $("drive-kind").value !== "swerve";
+  const kind = $("drive-kind").value;
+  for (const e of document.querySelectorAll("#motors-box :is(.swerve, .tank)")) e.hidden = !e.classList.contains(kind);
 }
 $("drive-kind").onchange = drawDrive;
 $("drive-model").onchange = () => (driveModel = $("drive-model").value);
@@ -161,13 +163,16 @@ function chosenDrive() {
   if (!kind) return null;
   const reduction = Number($("drive-reduction").value);
   if (!(reduction > 0)) throw new Error("The drivetrain needs its gear reduction, a number above 0. Or set the drivetrain to Not set.");
-  return { kind, reduction, model: $("drive-model").value || null };
+  const drive = { kind, reduction, model: $("drive-model").value || null };
+  if (kind === "tank") drive.per_side = Number($("drive-per-side").value);
+  return drive;
 }
 
 function drawMotors() {
   const guessed = found.drive_motor || drivers().some((m) => m.motor);
   $("drive-model").replaceChildren(...motorChoices());
   $("drive-model").value = driveModel ?? found.drive_motor;
+  if (found.tank) Object.assign($("drive-tank"), { disabled: false, textContent: "Tank" });
   drawDrive();
   $("motors-found").hidden = !found.motors_found;
   $("motors-found").textContent = `Found in your CAD: ${found.motors_found}. ${guessed ? "The motors below are guessed from that. Change them if they're wrong." : "That isn't enough to guess which motor is where, so choose them below."}`;
@@ -312,6 +317,8 @@ function showResult({ job, name, data, picture }) {
   $("yaps-drivetrain-part").hidden = !job.drivetrain;
   $("yaps-drivetrain-change").hidden = !job.drivetrain.includes("(MOTOR)");
   $("yaps-drivetrain").textContent = job.drivetrain;
+  $("yaps-drivetrain-config").textContent = job.tank ? "TankRobotSimConfig" : "RobotSimConfig";
+  $("yaps-tank").hidden = !job.tank;
   $("yaps-motors-part").hidden = !job.motors.length;
   $("yaps-motor-change").hidden = !job.motors.some((line) => line.includes(" MOTOR, "));
   $("yaps-motors").textContent = job.motors.join(",\n");

@@ -105,11 +105,13 @@
             <p id="motors-found"></p>
             <h3>Drivetrain</h3>
             <div class="drive">
-              <label>Type <select id="drive-kind"><option value="">Not set</option><option value="swerve">Swerve</option><option disabled>Tank (not in YAPS yet)</option></select></label>
-              <label class="swerve">Drive motor <select id="drive-model"></select></label>
-              <label class="swerve">Drive gear reduction <input type="number" id="drive-reduction" min="0" step="any" inputmode="decimal"></label>
+              <label>Type <select id="drive-kind"><option value="">Not set</option><option value="swerve">Swerve</option><option value="tank" id="drive-tank" disabled>Tank (not in YAPS yet)</option></select></label>
+              <label class="tank">Motors on each side <input type="number" id="drive-per-side" value="2" min="1" step="1" inputmode="numeric"></label>
+              <label class="swerve tank">Drive motor <select id="drive-model"></select></label>
+              <label class="swerve tank">Drive gear reduction <input type="number" id="drive-reduction" min="0" step="any" inputmode="decimal"></label>
             </div>
             <p class="small swerve">The gear reduction is the motor turns for one turn of the wheel, such as 6.75. It is on your swerve module's product page. There is nothing to fill in for the turning motors: YAPS doesn't simulate them, and turns the wheels to their angles at once.</p>
+            <p class="small tank">The gear reduction is the motor turns for one turn of the wheel, such as 8.45. It is on your gearbox's product page.</p>
             <div id="mechanism-motors">
             <h3>Mechanisms</h3>
             <p>Fill in the numbers for each mechanism that your code runs, and leave the others without numbers.</p>
@@ -190,11 +192,12 @@
           <p>Without it, the robot sits too low or too high, and may drag on the carpet. The number is measured from the wheels in your CAD, so it is wrong if you left them out. <a href="https://github.com/FRC1076/cad2yaps#use-it-in-yaps" target="_blank" rel="noopener">See the whole example</a>.</p>
           </div>
           <div class="words" id="yaps-drivetrain-part">
-            <p>For your drivetrain's motors, add this to your <code>RobotSimConfig</code><span id="yaps-drivetrain-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor.getKrakenX60(1)</code></span>:</p>
+            <p>For your drivetrain's motors, add this to your <code id="yaps-drivetrain-config"></code><span id="yaps-drivetrain-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor.getKrakenX60(1)</code></span>:</p>
             <div>
               <code class="command" id="yaps-drivetrain" tabindex="0"></code>
               <button type="button" id="copy-yaps-drivetrain">Copy</button>
             </div>
+            <p id="yaps-tank"><code>TankRobotSimConfig</code> is for a tank drive. Use it in place of <code>RobotSimConfig</code>.</p>
           </div>
           <div class="words" id="yaps-motors-part">
             <p>To run your own mechanism code, load <code>robot-motors.xml</code> from the zip instead of <code>robot.xml</code>. Until your code runs the motors, the mechanism falls and can drag on the floor. To test only driving, load <code>robot.xml</code>.</p>
