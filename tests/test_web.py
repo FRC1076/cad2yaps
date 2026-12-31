@@ -496,3 +496,24 @@ def test_the_browser_makes_the_same_robot(tmp_path):
         else:
             np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-7, err_msg=f"{tag} {key}")
     mujoco.MjModel.from_xml_path(str(theirs / "robot.xml"))
+
+
+@pytest.mark.skipif("CAD2YAPS_SITE" not in os.environ, reason="needs a site from scripts/build-web.py")
+def test_a_failed_download_gets_a_clear_message(tmp_path):
+    site = tmp_path / "site"
+    shutil.copytree(os.environ["CAD2YAPS_SITE"], site)
+    (package,) = (site / "pyodide").glob("referencing-*.whl")  # jsonschema needs it; nothing asks for it by name
+    package.write_bytes(b"half a file")
+    # In Node, Pyodide takes a folder, not the address that the worker gives it.
+    (site / "pyodide" / "pyodide.mjs").rename(site / "pyodide" / "real.mjs")
+    (site / "pyodide" / "pyodide.mjs").write_text(
+        'import { fileURLToPath } from "node:url";\n'
+        'import { loadPyodide as load } from "./real.mjs";\n'
+        "export const loadPyodide = ({ indexURL }) => load({ indexURL: fileURLToPath(indexURL) });\n"
+    )
+    args = ["node", Path(__file__).with_name("worker_runner.mjs"), site]
+    done = subprocess.run(args, check=True, capture_output=True, text=True, timeout=120)
+    answer = json.loads(done.stdout.splitlines()[-1])
+    assert answer["type"] == "error" and answer["fatal"] and answer["download"]
+    assert answer["message"].startswith("Could not download everything this page needs. Check the network")
+    assert "referencing" in done.stderr  # the details, for whoever looks into it

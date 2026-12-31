@@ -3,12 +3,15 @@
 // The page's worker: loads Python (Pyodide), cad2ascope, cad2yaps and MuJoCo once, then builds robots.
 //
 // The page sends {id, cmd, ...}. It gets back {id, type: "stage", text} while this works, then {id, type: "done", ...}
-// or {id, type: "error", message, fatal}. After a fatal error the page starts a new worker.
+// or {id, type: "error", message, fatal, download}. After a fatal error the page starts a new worker. With download,
+// this worker could not start, so trying again may be all it takes.
 import { tryRobot } from "./robot-check.js";
 
 const site = new URL(".", import.meta.url).href;
 const TOO_BIG =
   "The browser ran out of memory. Export again with Coarse chosen in Onshape's export dialog, close other tabs, and try again.";
+const NO_DOWNLOAD =
+  "Could not download everything this page needs. Check the network, then try again. If it keeps happening, use a current Chrome, Edge, Firefox or Safari.";
 let loading = null;
 let ready = null;
 let stageTo = () => {};
@@ -19,13 +22,30 @@ async function get(path) {
   return r;
 }
 
+// When Pyodide's main file fails to download, loadPyodide only writes a warning and never answers. That file goes
+// through WebAssembly.instantiateStreaming, so a failure there ends the wait.
+function startPyodide(loadPyodide, options) {
+  const real = WebAssembly.instantiateStreaming;
+  return new Promise((resolve, reject) => {
+    WebAssembly.instantiateStreaming = (...args) => {
+      const started = real.apply(WebAssembly, args);
+      started.catch(reject);
+      return started;
+    };
+    loadPyodide(options).then(resolve, reject);
+  }).finally(() => (WebAssembly.instantiateStreaming = real));
+}
+
 async function load() {
   const info = await (await get("site-info.json")).json();
   stageTo("Loading Python");
   const { loadPyodide } = await import(site + "pyodide/pyodide.mjs");
-  const py = await loadPyodide({ indexURL: site + "pyodide/" });
+  const py = await startPyodide(loadPyodide, { indexURL: site + "pyodide/" });
   stageTo("Loading the math libraries");
-  await py.loadPackage(info.pyodide_packages, { messageCallback: () => {} });
+  // Pyodide goes on without a package that fails to download, and only says so here.
+  const failed = [];
+  await py.loadPackage(info.pyodide_packages, { messageCallback: () => {}, errorCallback: (text) => failed.push(text) });
+  if (failed.length) throw new Error(failed.join("\n"));
   stageTo("Loading cad2ascope, cad2yaps and MuJoCo");
   const micropip = py.pyimport("micropip");
   await micropip.install([site + info.wheels.trimesh, site + info.wheels.fast_simplification]);
@@ -92,7 +112,11 @@ onmessage = async ({ data: msg }) => {
     postMessage({ id: msg.id, type: "done", ...commands[msg.cmd](ready, msg, stage) });
   } catch (err) {
     const text = String((err && err.message) || err);
-    const oom = /out of memory|Aborted\(|memory access out of bounds|allocation failed/i.test(text);
-    postMessage({ id: msg.id, type: "error", message: oom ? TOO_BIG : text, fatal: oom || !!(err && err.fatal) || !ready });
+    // While they start, MuJoCo and Pyodide also say "Aborted(" when a file of theirs fails to download.
+    const oom = /out of memory|Aborted\(OOM|memory access out of bounds|allocation failed/i.test(text) || (!!ready && text.includes("Aborted("));
+    const download = !ready && !oom;
+    if (download) console.error(err); // the page shows no details
+    const message = oom ? TOO_BIG : download ? NO_DOWNLOAD : text;
+    postMessage({ id: msg.id, type: "error", message, fatal: oom || !!(err && err.fatal) || !ready, download });
   }
 };
