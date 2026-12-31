@@ -19,5 +19,14 @@
 #facts li { overflow-wrap: anywhere; }  /* long part names */
 #facts .warn { padding: 12px 16px; border: 2px solid currentColor; font-weight: 600; }
 .command { display: block; margin: 10px 0; padding: 12px 16px; border: 2px solid currentColor; font-family: monospace; }
+#motors-box, #yaps .words { min-width: 0; }
+#motors-box p { margin-block: 8px 14px; }
+#motors { min-width: 760px; }
+#motors thead th { vertical-align: bottom; }
+#motors th small { display: block; font-size: 13px; font-weight: 400; }
+#motors select { max-width: 13em; }
+#motors input { width: 5.5em; }
+#motors td:last-child { white-space: nowrap; }
+#yaps-motors { white-space: pre-wrap; overflow-wrap: anywhere; }
 #yaps-line { container-type: inline-size; }
 #yaps-height { font-size: min(1em, (100cqi - 40px) / 19.5); }  /* on one line, so the number doesn't break */

@@ -87,6 +87,25 @@
           </div>
         </div>
       </section>
+
+      <section class="step" id="motors-step" hidden>
+        <div class="number" aria-hidden="true">4</div>
+        <div class="words wide">
+          <h2>Add your motors</h2>
+          <p>Only if you want your own robot code to run a mechanism in YAPS. You can skip this and still move everything with sliders, or drive the robot.</p>
+          <details id="motors-box">
+            <summary>Set the motors</summary>
+            <p>Fill in the numbers for each mechanism that your code runs, and leave the others without numbers. The CAD doesn't have these numbers, so ask whoever built the gearboxes.</p>
+            <p id="motors-found"></p>
+            <div class="table"><table id="motors">
+              <thead><tr><th scope="col">Mechanism</th><th scope="col">How many motors</th><th scope="col">Which motor</th><th scope="col">Gear reduction <small>Motor turns for one turn of the spool, arm or wheel</small></th><th scope="col">Spool, sprocket or pulley diameter <small>Only for parts that slide</small></th></tr></thead>
+              <tbody id="motor-rows"></tbody>
+            </table></div>
+            <p class="small">For a 10:1 gearbox, enter 10. For the diameter, measure where the rope, chain or belt wraps around. For a sprocket or pulley, use the pitch diameter from its product page.</p>
+            <p class="small">FOC is a setting in your code, so the CAD can't show it. Choose a motor with FOC only if your code turns it on.</p>
+          </details>
+        </div>
+      </section>
     </div>
 
     <button class="go" id="build" type="button" disabled>Build the robot <small id="build-hint">Choose an export zip first.</small></button>
@@ -145,12 +164,22 @@
         </div>
         <div class="words" id="yaps">
           <h2>Use it in YAPS</h2>
+          <div class="words" id="yaps-height-part">
           <p>YAPS doesn't read the robot's height from <code>robot.xml</code>. In your robot code, add this right after <code>RobotModel.fromMjcf(...)</code>:</p>
           <div id="yaps-line">
             <code class="command" id="yaps-height" tabindex="0"></code>
             <button type="button" id="copy-yaps-height">Copy</button>
           </div>
           <p>Without it, the robot sits too low or too high, and may drag on the carpet. The number is measured from the wheels in your CAD, so it is wrong if you left them out. <a href="https://github.com/FRC1076/cad2yaps#use-it-in-yaps" target="_blank" rel="noopener">See the whole example</a>.</p>
+          </div>
+          <div class="words" id="yaps-motors-part">
+            <p>To run your own mechanism code, load <code>robot-motors.xml</code> from the zip instead of <code>robot.xml</code>. Pass these to <code>withMechanisms(...)</code><span id="yaps-motor-change">, and change <code>MOTOR</code> to your motor, such as <code>DCMotor::getKrakenX60</code></span>:</p>
+            <div>
+              <code class="command" id="yaps-motors" tabindex="0"></code>
+              <button type="button" id="copy-yaps-motors">Copy</button>
+            </div>
+            <p>How fast a mechanism speeds up is partly a guess, because we found no published number for the inertia of a motor's rotor. <a href="https://github.com/FRC1076/cad2yaps#run-your-own-mechanism-code" target="_blank" rel="noopener">See how to use the lines</a>.</p>
+          </div>
         </div>
         <div class="words" id="sliders">
           <h2>The sliders you'll see</h2>

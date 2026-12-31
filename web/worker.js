@@ -70,6 +70,7 @@ const commands = {
     const xml = py.FS.readFile(job.folder + "/robot.xml", { encoding: "utf8" });
     try {
       job.check = tryRobot(mujoco, xml, meshes, job.signals);
+      if (job.motors.length) tryRobot(mujoco, py.FS.readFile(job.folder + "/robot-motors.xml", { encoding: "utf8" }), meshes, []); // hangs loose without robot code
     } catch (e) {
       const why = typeof e === "number" ? "an internal error" : (e && e.message) || e;
       throw Object.assign(new Error(`MuJoCo could not open this robot: ${why}`), { fatal: true });

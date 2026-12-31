@@ -40,6 +40,7 @@ if (!job.error) {
     .map((n) => ["meshes/" + n, py.FS.readFile(`${job.folder}/meshes/${n}`)]);
   const xml = py.FS.readFile(job.folder + "/robot.xml", { encoding: "utf8" });
   job.check = tryRobot(await loadMujoco(), xml, meshes, job.signals);
+  if (job.motors.length) tryRobot(await loadMujoco(), py.FS.readFile(job.folder + "/robot-motors.xml", { encoding: "utf8" }), meshes, []);
   let refused = "";
   try {
     tryRobot(await loadMujoco(), xml, meshes.slice(1), job.signals); // a mesh is missing

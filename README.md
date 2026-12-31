@@ -107,16 +107,16 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 
 With `setMotorCommand`, the mechanism just goes where you say. With `--motor`, your robot code gives the motors a voltage and reads their encoder, as on the real robot. The mechanism has to fight gravity, and it drains the battery.
 
-The CAD doesn't say which motors you have, so tell cad2yaps for each signal: how many motors, how many times they turn for one turn of the drum, and the drum's radius (half of its diameter). The radius is in meters, or give a unit, like `0.9in` or `23mm`. Something that turns, like an arm or a flywheel, has no radius. These numbers are only examples:
+The CAD doesn't say which motors you have, so tell cad2yaps for each signal: how many motors and which kind, the gear reduction (motor turns for one turn of the spool, arm or wheel), and the radius of the spool, sprocket or pulley. Measure where the rope, chain or belt wraps around, and take half of that diameter. For a sprocket or pulley, use the pitch diameter from its product page. The radius is in meters, or give a unit, like `0.9in` or `23mm`. Something that turns, like an arm or a flywheel, has no radius. These numbers are only examples:
 
 ```bash
-uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52 --motor elevator=2,10,0.0229 --motor wrist=1,50
+uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52 --motor elevator=2xKrakenX60Foc,10,0.0229 --motor wrist=1xKrakenX60Foc,50
 ```
 
-It prints a line of Java for each one. Copy it, and change `MOTOR` to your motor. This example ran with this repo's test robot, converted without `--robot-mass`:
+It prints a line of Java for each one. The motors it knows are `KrakenX60`, `KrakenX60Foc`, `KrakenX44`, `KrakenX44Foc`, `Falcon500`, `Falcon500Foc`, `Minion`, `Neo`, `Neo2`, `Neo550`, `NeoVortex`, `CIM`, `MiniCIM`. The NEO V1.1 is `Neo`, because REV publishes the same numbers for it as for the V1. For any other motor, give only how many, like `wrist=1,50`, and change `MOTOR` in the line to yours. The ones with `Foc` are for code that turns on FOC. This example ran with this repo's test robot, converted without `--robot-mass`:
 
 ```java
-double reduction = 10, drumRadius = 0.0229; // the same numbers as in the command
+double reduction = 10, radius = 0.0229; // the same numbers as in the command
 MechanismMotor elevator =
     MechanismMotor.slide("elevator", "j_elevator_stage1", DCMotor::getKrakenX60Foc, 2, 10, Meters.of(0.01145));
 MechanismMotor wrist =
@@ -135,13 +135,13 @@ PIDController elevatorPid = new PIDController(60, 0, 0); // volts per meter
 PIDController wristPid = new PIDController(20, 0, 0); // volts per radian
 try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
   for (int i = 0; i < 150; i++) {
-    double height = elevator.getState().rotorPositionRad() / reduction * drumRadius;
+    double height = elevator.getState().rotorPositionRad() / reduction * radius;
     double angle = wrist.getState().rotorPositionRad() / 50;
     elevator.setVoltage(elevatorPid.calculate(height, 0.3));
     wrist.setVoltage(wristPid.calculate(angle, 0.5));
     world.simIterate(); // 20 ms
   }
-  System.out.println(elevator.getState().rotorPositionRad() / reduction * drumRadius); // 0.299
+  System.out.println(elevator.getState().rotorPositionRad() / reduction * radius); // 0.299
 }
 ```
 
@@ -151,7 +151,8 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 - **TalonFX or SPARK:** use `withAdapter` in place of `setVoltage`, so that your motor controller's own code runs the motor. YAPS explains it in [MechanismMotor](https://github.com/Yet-Another-Software-Suite/YAPS/blob/1cd5c21/docs/api-reference/mechanism-sim.md).
 - **Current limit:** add `withStatorCurrentLimit`, with the number from your motor controller's settings. Without it, YAPS allows 120 A for each motor.
 - **Rotor inertia:** a motor's rotor is light, but it spins so much faster than the mechanism that it can matter more than the elevator's own weight. We found no published number for FRC motors, so cad2yaps guesses 0.00005 kg m² unless you use `--rotor-inertia`.
-- **`cad2yaps-drive` can't drive a robot with motors.** Convert the robot a second time without `--motor` for that. The web page can't add motors yet.
+- **`cad2yaps-drive` can't drive a robot with motors.** Convert the robot a second time without `--motor` for that.
+- **On the web page,** step 4 asks for the same numbers, with the diameter instead of the radius. It guesses the kind of motor from the part names in your CAD, but it has only seen real exports with Kraken X60 and CIM motors, so check it. The zip then has both robots: `robot.xml` with sliders, for MuJoCo's viewer and `cad2yaps-drive`, and `robot-motors.xml` for YAPS.
 
 ## What is not real yet
 

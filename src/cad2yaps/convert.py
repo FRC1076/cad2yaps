@@ -28,12 +28,14 @@ import numpy as np
 import trimesh
 from scipy.spatial.transform import Rotation
 
+from cad2yaps.motors import MODELS
+
 # How fast a mechanism answers a position command, in rad/s. The gains follow from it and the mechanism's inertia, so
 # a heavy arm and a light hood respond alike. A placeholder for the real motor and controller, like the armatures.
 RESPONSE = 40.0
 ARMATURE = {"slide": 0.1, "hinge": 0.01}  # kg or kg m^2: a motor's own inertia, as the joint feels it
 ROTOR_INERTIA = 5e-5  # kg m^2 for one motor. A guess: we found no published number for any FRC motor.
-MAX_DRUM_RADIUS = 0.15  # m. No FRC drum or sprocket is bigger, so a bigger number was typed in inches.
+MAX_RADIUS = 0.15  # m. No FRC spool, sprocket or pulley is bigger, so a bigger number was typed in inches.
 FLOOR_GAP = 0.001  # m, how far above the floor the robot starts
 WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, so that nothing but our floor touches it
 WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit, like the outer wheels of a tank drive
@@ -51,14 +53,15 @@ class Motor:
     """The motors that move one signal, which the CAD doesn't say."""
 
     count: int
-    reduction: float  # motor turns per turn of the drum, arm or roller
-    drum_radius: float | None = None  # m, for a signal in meters
+    reduction: float  # motor turns per turn of the spool, arm or roller
+    radius: float | None = None  # m, of the spool, sprocket or pulley, for a signal in meters
     rotor_inertia: float | None = None  # kg m^2, of one motor
+    model: str | None = None  # a key of motors.MODELS, or None if it isn't known
 
     @property
     def turns(self) -> float:
         """Motor radians per unit of the signal."""
-        return self.reduction / (self.drum_radius or 1.0)
+        return self.reduction / (self.radius or 1.0)
 
 
 @dataclass
@@ -177,19 +180,19 @@ def _check_motors(components: list[dict], velocity: set[str], motors: dict[str, 
             raise ConvertError(f"No signal named {signal}. This robot has: {', '.join(sorted(kinds))}.")
         if signal in velocity:
             raise ConvertError(f"{signal} has both --motor and --velocity. A motor can spin too, so use only --motor.")
-        if kinds[signal] == "prismatic" and m.drum_radius is None:
-            raise ConvertError(
-                f"{signal} slides, so its motor also needs the radius of the drum or sprocket in meters."
-            )
-        if kinds[signal] != "prismatic" and m.drum_radius is not None:
-            raise ConvertError(f"{signal} turns, so its motor has no drum radius. Leave it out.")
-        sizes = [v for v in (m.reduction, m.drum_radius, m.rotor_inertia) if v is not None]
+        if kinds[signal] == "prismatic" and m.radius is None:
+            raise ConvertError(f"{signal} slides, so its motor also needs the radius of the spool, sprocket or pulley.")
+        if kinds[signal] != "prismatic" and m.radius is not None:
+            raise ConvertError(f"{signal} turns, so its motor needs no radius. Leave it out.")
+        if m.model is not None and m.model not in MODELS:
+            raise ConvertError(f"{signal} has the motor {m.model!r}. Choose one of these: {', '.join(MODELS)}.")
+        sizes = [v for v in (m.reduction, m.radius, m.rotor_inertia) if v is not None]
         if m.count < 1 or not all(math.isfinite(v) and v > 0 for v in sizes):
             raise ConvertError(f"The numbers for the motor of {signal} must all be more than 0.")
-        if m.drum_radius and m.drum_radius > MAX_DRUM_RADIUS:
+        if m.radius and m.radius > MAX_RADIUS:
             raise ConvertError(
-                f"The drum of {signal} would have a radius of {m.drum_radius:g} m, which is too big. Give the radius, not "
-                "the diameter, in meters or with a unit, like 0.9in."
+                f"The spool, sprocket or pulley of {signal} would have a radius of {m.radius:g} m, which is too big. Give the "
+                "radius, not the diameter, in meters or with a unit, like 0.9in."
             )
 
 
@@ -590,14 +593,13 @@ def _motor(
 
 
 def _yaps_motor(signal: str, leader: dict, motor: Motor) -> str:
-    """The Java that connects the motor in YAPS. MOTOR is for the student to fill in.
+    """The Java that connects the motor in YAPS. Without a model it says MOTOR, for the student to fill in.
 
     YAPS counts in this joint's movement. If the signal moves it by only part of its own, like one stage of a cascade
     elevator, that ratio is in the last number.
     """
-    names = f"{json.dumps(signal)}, {json.dumps(leader['joint'])}, MOTOR, {motor.count}"
+    model = f"DCMotor::get{motor.model}" if motor.model else "MOTOR"
+    names = f"{json.dumps(signal)}, {json.dumps(leader['joint'])}, {model}, {motor.count}"
     if leader["type"] == "prismatic":
-        return (
-            f"MechanismMotor.slide({names}, {motor.reduction:.9g}, Meters.of({motor.drum_radius * _gain(leader):.9g}))"
-        )
+        return f"MechanismMotor.slide({names}, {motor.reduction:.9g}, Meters.of({motor.radius * _gain(leader):.9g}))"
     return f"MechanismMotor.hinge({names}, {motor.reduction / _gain(leader):.9g})"
