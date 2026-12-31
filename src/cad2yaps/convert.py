@@ -29,6 +29,7 @@ import trimesh
 from scipy.spatial.transform import Rotation
 
 from cad2yaps.motors import MODELS
+from cad2yaps.openings import MAX_SHAPES, MIN_SIZE, shapes
 
 # How fast a mechanism answers a position command, in rad/s. The gains follow from it and the mechanism's inertia, so
 # a heavy arm and a light hood respond alike. A placeholder for the real motor and controller, like the armatures.
@@ -41,6 +42,7 @@ WHEEL_HEIGHT = 0.02  # m, the bottom slice of the chassis that is only wheels, s
 WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit, like the outer wheels of a tank drive
 WHEEL_GAP = 0.06  # m, more than the two edges of one wheel are apart, less than two wheels
 MIN_WHEEL_LENGTH = 0.04  # m, how long a wheel is where WHEEL_HEIGHT cuts it; a corner or a bolt is shorter
+CHASSIS = "chassis"  # what ``openings`` calls the part without a signal
 MIN_MASS = 0.001  # kg, the least a body may weigh, so that MuJoCo does not refuse a massless group
 
 
@@ -196,6 +198,16 @@ def _check_motors(components: list[dict], velocity: set[str], motors: dict[str, 
             )
 
 
+def _check_openings(components: list[dict], openings: Iterable[str]) -> set[str]:
+    openings, signals = set(openings), {c["signal"] for c in components}
+    if unknown := sorted(openings - signals - {CHASSIS}):
+        raise ConvertError(
+            f"No signal named {', '.join(unknown)}. This robot has: {', '.join(sorted(signals))}. For the part that "
+            f"carries the wheels, use {CHASSIS}."
+        )
+    return openings
+
+
 def drive_line(kind: str, reduction: float, model: str | None = None) -> str:
     """The Java that gives YAPS the drivetrain's motors. It isn't part of robot.xml, so ``convert`` doesn't need it.
 
@@ -223,6 +235,7 @@ def convert(
     visual: bool = False,
     portable: bool = False,
     motors: dict[str, Motor] | None = None,
+    openings: Iterable[str] = (),
 ) -> Result:
     """Write ``robot.xml``, ``signals.json`` and the collision meshes into ``out``.
 
@@ -231,6 +244,7 @@ def convert(
     MuJoCo's viewer; YAPS does not draw anything, so it does not need them. ``portable`` puts the meshes in a
     ``meshes`` folder and names them from robot.xml's own folder, so the result can be moved or zipped. ``motors`` gives
     signals a motor that robot code runs with a voltage in YAPS, instead of an actuator that follows a command.
+    ``openings`` names the signals, or ``chassis``, whose parts keep their real openings instead of being one solid shape.
 
     Under Pyodide there is no ``mujoco`` package, so there the web page opens the model with MuJoCo's own web build.
     """
@@ -244,6 +258,7 @@ def convert(
     components = manifest["components"]
     _check_manifest(components, velocity)
     _check_motors(components, velocity, motors)
+    openings = _check_openings(components, openings)
     components = [_forward(c) if c["signal"] in motors else c for c in components]
 
     base = _group(manifest["base"], "robot", np.eye(4))
@@ -329,6 +344,13 @@ def convert(
             wheels = [(x, y) for x, y in measured["positions"]] if measured else _wheels(mesh, bottom)
         else:  # touches the floor and other objects, but not other mechanisms: the hulls are too crude
             geom.set("contype", "0")
+        if (CHASSIS if c is None else c["signal"]) in openings:
+            solid = geom if c is not None else element.find("geom[@name='base_above_wheels']")
+            above = bottom + WHEEL_HEIGHT if c is None else None
+            if solid is not None:
+                notes.append(
+                    _open(asset, element, solid, folder / g.file, g.T0, above, CHASSIS if c is None else g.name)
+                )
     # Start from the simplified shapes, which are what stands on the floor here, or they would begin inside it.
     elements[0].set("pos", _text([0, 0, FLOOR_GAP - lowest if math.isfinite(lowest) else 0]))
     origin_height = -real_lowest if math.isfinite(real_lowest) else 0.0
@@ -484,6 +506,39 @@ def _keep_wheels_off_other_floors(
     copy = ET.SubElement(body, "geom", name=name, type="mesh", mesh=name)
     if geom.get("group"):
         copy.set("group", geom.get("group"))
+
+
+def _open(
+    asset: ET.Element, body: ET.Element, solid: ET.Element, glb: Path, T0: np.ndarray, above: float | None, label: str
+) -> str:
+    """Put many small shapes in the place of one solid one. Returns a note that says what was left out."""
+    found = shapes(glb, above)
+    if not found.soups:
+        return f"{label} has only small pieces, so it stays one solid shape."
+    stem, mesh = solid.get("name"), asset.find(f"mesh[@name='{solid.get('name')}']")
+    at, folder = list(body).index(solid), Path(mesh.get("file")).parent
+    asset.remove(mesh)
+    body.remove(solid)
+    Path(mesh.get("file")).unlink()
+    for i, soup in enumerate(found.soups):
+        name = f"{stem}_open_{i}"
+        _write_hull(trimesh.Trimesh(soup.reshape(-1, 3), process=False), T0, folder / f"{name}.stl")
+        ET.SubElement(asset, "mesh", name=name, file=str(folder / f"{name}.stl"), maxhullvert="64")
+        body.insert(at + i, ET.Element("geom", solid.attrib | {"name": name, "mesh": name}))
+
+    def count(n: int, thing: str) -> str:
+        return f"{n} {thing}{'' if n == 1 else 's'}"
+
+    note = f"{label} keeps its openings: {count(len(found.soups), 'shape')} from {count(found.pieces, 'piece')} of CAD."
+    if found.small:
+        note += f" Left out {count(found.small, 'piece')} shorter than {MIN_SIZE * 100:.0f} cm, like screws."
+    if found.over:
+        note += f" Also left out the {found.over} smallest others, because {MAX_SHAPES} is the limit."
+    if found.full:
+        note += (
+            f" It reached the limit of {MAX_SHAPES} shapes, so a piece with an opening of its own may still be filled."
+        )
+    return note
 
 
 def _couple(root: ET.Element, by_signal: dict[str, list[dict]]) -> None:
