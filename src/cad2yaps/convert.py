@@ -96,6 +96,8 @@ class _Group:
     center: np.ndarray
     inertia: np.ndarray
     volume_without_material: float
+    # The parts with no material as one body, as heavy as they plausibly are: (mass, center, inertia about it)
+    without_material: tuple[float, np.ndarray, np.ndarray] | None = None
     component: dict | None = None
 
 
@@ -131,25 +133,57 @@ def _group(entry: dict, name: str, T0: np.ndarray) -> _Group:
             "manifest.json has no mass in it. Build the robot folder again with a cad2ascope that writes mass "
             "(0.5.0 or newer)."
         )
+    r = T0[:3, :3]
+
+    def local(body: dict) -> tuple[np.ndarray, np.ndarray]:
+        """The center and inertia in the group's own frame, as a MuJoCo body wants. The manifest gives robot frame."""
+        # The manifest's numbers are rounded, which can push a thin shaft's smallest inertia to 0 or below.
+        size, axes = np.linalg.eigh(r.T @ np.array(body["inertia"]) @ r)
+        return r.T @ (np.array(body["center_of_mass"]) - T0[:3, 3]), axes @ np.diag(np.maximum(size, 1e-9)) @ axes.T
+
     center, inertia = np.zeros(3), np.zeros((3, 3))
     if mass["center_of_mass"] is not None:
-        r = T0[:3, :3]  # the manifest gives robot frame; a MuJoCo body wants its own frame
-        center = r.T @ (np.array(mass["center_of_mass"]) - T0[:3, 3])
-        inertia = r.T @ np.array(mass["inertia"]) @ r
-        # The manifest's numbers are rounded, which can push a thin shaft's smallest inertia to 0 or below.
-        size, axes = np.linalg.eigh(inertia)
-        inertia = axes @ np.diag(np.maximum(size, 1e-9)) @ axes.T
-    return _Group(name, entry["file"], T0, mass["mass_kg"], center, inertia, mass["volume_without_material_m3"])
+        center, inertia = local(mass)
+    group = _Group(name, entry["file"], T0, mass["mass_kg"], center, inertia, mass["volume_without_material_m3"])
+    if light := mass.get("without_material"):  # cad2ascope after 0.10.2
+        group.without_material = (light["plausible_kg"], *local(light))
+    return group
+
+
+def _add(g: _Group, share: float) -> None:
+    """Fill a group's parts with no material to this share of what they plausibly weigh."""
+    mass, center, inertia = g.without_material
+    bodies = [(g.mass, g.center, g.inertia), (mass * share, center, inertia * share)]
+    g.mass = sum(m for m, _, _ in bodies)
+    g.center = sum(m * c for m, c, _ in bodies) / g.mass
+    g.inertia = np.zeros((3, 3))
+    for m, c, own in bodies:
+        d = c - g.center
+        g.inertia += own + m * (float(d @ d) * np.eye(3) - np.outer(d, d))  # parallel axis theorem
 
 
 def _set_robot_mass(groups: list[_Group], target: float) -> str:
     """Bring the robot to its real weight. Returns a note that says how.
 
-    The missing mass is mostly in the parts with no material, so each group gets a share of it by their volume. If
-    there are none, every group is scaled alike. A group's center of mass stays put: the manifest does not say where
-    in the group those parts are.
+    The missing mass is mostly in the parts with no material, so it goes there first, up to what they plausibly weigh.
+    Without that limit, one small bracket could get the weight of all the wiring. Whatever is still missing, or extra,
+    scales every group alike. cad2ascope's robot numbers do the same.
+
+    A folder from cad2ascope 0.10.2 or older does not say where those parts are. Then each group gets a share by their
+    volume, and its center of mass stays put.
     """
     total = sum(g.mass for g in groups)
+    plausible = sum(g.without_material[0] for g in groups if g.without_material and g.mass > 0)
+    if target > total and plausible > 0:
+        share = min((target - total) / plausible, 1.0)
+        for g in groups:
+            if g.without_material and g.mass > 0:
+                _add(g, share)
+        rest = target / sum(g.mass for g in groups)
+        for g in groups:
+            g.mass *= rest
+            g.inertia = g.inertia * rest
+        return f"Changed the robot's mass from {total:.1f} kg in the CAD to {target:.1f} kg, in the parts with no material."
     volume = sum(g.volume_without_material for g in groups)
     share_by_volume = target > total and volume > 0
     for g in groups:
