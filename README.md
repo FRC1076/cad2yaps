@@ -25,6 +25,7 @@ uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 | `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
 | `--motor SIGNAL=COUNT,REDUCTION[,RADIUS]` | Gives this signal real motors, so that your robot code can run it in YAPS. [How to](#run-your-own-mechanism-code). Repeat it for more than one. |
 | `--rotor-inertia SIGNAL=KG_M2` | The inertia of one motor's rotor, for a signal with `--motor`. Without it, cad2yaps uses a guess and says so. |
+| `--openings SIGNAL` | Keeps the real openings of this signal's parts, so that a hook can go around a bar. Use `chassis` for the part with the wheels. [More](#openings). Repeat it for more than one. |
 | `--portable` | Puts the meshes in a `meshes` folder and names them relative to `robot.xml`, so you can move or zip the result. The web page always does this. |
 | `--visual` | Adds the colored CAD shapes, for looking at the robot in MuJoCo's viewer. YAPS doesn't need them. |
 
@@ -32,7 +33,7 @@ It writes:
 
 - `robot.xml`: the robot on a flat floor. It names the mesh files by full path, so run cad2yaps again instead of moving the folder, or use `--portable`.
 - `signals.json`: for each signal, its `actuator_id`, units, range and starting value.
-- `base.stl` and `component_N.stl`: simplified collision shapes.
+- `base.stl` and `component_N.stl`: simplified collision shapes. With `--openings`, a part has many, named like `component_0_open_3.stl`.
 
 It also prints how many wheels it found and how far apart they are, from the parts of the chassis that touch the floor. Use that for `withTrackWidth` in [YAPS](#use-it-in-yaps). A robot folder made by cad2ascope 0.10.1 or older has only the simplified wheels, so there the number is good to about a centimeter. If the number of wheels is wrong, something else in the CAD touches the floor, so measure the robot.
 
@@ -102,7 +103,23 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 - **Robot code** can run the four drive modules in YAPS, and [your mechanisms](#run-your-own-mechanism-code) too.
 - **Works with** game pieces (`withGamePieceCount`), obstacles (`withObstacles`) and every field, such as the 2026 field with `withSeasonField("rebuilt")`.
 - **Doesn't work with** more than one robot, or `withHeadless`. YAPS stops with an error that gives the reason.
-- **Climbing:** the 2026 Towers are solid boxes unless you ask for steel rungs with [`ClimbDetail.HIGH_FIDELITY`](https://github.com/Yet-Another-Software-Suite/YAPS/blob/02ccb52/docs/api-reference/arena-field-config.md#climbdetail). Give the mechanism that lifts the robot [its real motors](#run-your-own-mechanism-code). Without them, it can be far stronger or weaker than yours. In our test, a robot that climbed with a 120 A limit stayed on the floor with 40 A. YAPS has no ratchet, so a robot that hung on its motors fell when they got 0 volts. Read about [collision shapes and bumpers](#what-is-not-real-yet) before you trust a climb.
+- **Climbing:** the 2026 Towers are solid boxes unless you ask for steel rungs with [`ClimbDetail.HIGH_FIDELITY`](https://github.com/Yet-Another-Software-Suite/YAPS/blob/02ccb52/docs/api-reference/arena-field-config.md#climbdetail). Give the mechanism that lifts the robot [its real motors](#run-your-own-mechanism-code). Without them, it can be far stronger or weaker than yours. In our test, a robot that climbed with a 120 A limit stayed on the floor with 40 A. YAPS has no ratchet, so a robot that hung on its motors fell when they got 0 volts. Use [`--openings`](#openings) for the hook, or it is a solid block. Read about [collision shapes and bumpers](#what-is-not-real-yet) before you trust a climb.
+
+### Openings
+
+Normally, each mechanism is one solid shape, as if wrapped tightly in plastic, and a hook can't go around anything. Name the signal of the mechanism that hooks or grabs to keep its real openings:
+
+```bash
+uv run cad2yaps <cad2ascope robot folder> -o out --openings climber
+```
+
+Every piece of CAD in it then gets its own shape. A piece with an opening of its own, like a hook cut from one plate, is cut into a few simpler shapes. In YAPS 0.12.0, this repo's test robot with such a hook on its elevator lifted itself 0.42 m on a steel bar. Without the option it couldn't get the bar into the hook.
+
+- **Use it only where you need it.** It takes longer to convert, and YAPS runs slower. On one robot, the climber took about 4 seconds longer and got 22 shapes. The chassis took about 20 seconds and got 200, and YAPS then ran at 10 times real time instead of 14.
+- **For the chassis,** use `--openings chassis`. Something can then swing in over the frame.
+- **Left out:** pieces shorter than 4 cm, like screws. There are at most 200 shapes for one mechanism or for the chassis, and the biggest pieces come first. cad2yaps says what it left out.
+- **Not exact:** the shapes follow a round opening only roughly, and a small opening in a big piece can stay filled. To see them, convert with `--visual` and press **3** and **2** [in the viewer](#on-your-computer).
+- **On the web page,** this isn't there yet.
 
 ### Run your own mechanism code
 
@@ -158,7 +175,7 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 ## What is not real yet
 
 - **Motors.** Without `--motor`, the gains and motor inertia are placeholders: every mechanism follows its command about equally fast, with no limit on force. With it, the motor's strength, speed and current come from WPILib's numbers in YAPS, but the rotor inertia is a guess and there is no friction in the gearbox.
-- **Collision shapes.** The chassis is one solid shape, and so is each mechanism, as if wrapped tightly in plastic. That fills every gap and opening. An intake can't hold a game piece, a hook can't go around a bar, and something that should swing in over the frame hits an invisible wall. Mechanisms don't collide with each other or with the chassis.
+- **Collision shapes.** The chassis is one solid shape, and so is each mechanism, as if wrapped tightly in plastic. That fills every gap and opening. An intake can't hold a game piece, a hook can't go around a bar, and something that should swing in over the frame hits an invisible wall. [`--openings`](#openings) keeps the openings of the parts you name. Mechanisms don't collide with each other or with the chassis.
 - **Bumpers.** They are there only if they are in your CAD. Without them, the robot fits through gaps that the real one may not.
 - **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving. The bottom 2 cm of the chassis touches only the floor in `robot.xml`, so the CAD's wheels don't drag in a simulator that adds its own.
 

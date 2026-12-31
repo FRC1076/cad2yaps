@@ -114,13 +114,21 @@ def main(argv: list[str] | None = None) -> int:
         help="print the line that gives YAPS your swerve's drive motors, like swerve=KrakenX60,6.75: the motor of one "
         "module, and motor turns for one turn of the wheel",
     )
+    p.add_argument(
+        "--openings",
+        action="append",
+        default=[],
+        metavar="SIGNAL",
+        help="keep the real openings of this signal's parts, so that a hook can go around a bar. Without it, they are one "
+        "solid shape. Use chassis for the part with the wheels (repeatable)",
+    )
     p.add_argument("--visual", action="store_true", help="add the colored CAD shapes, to look at in MuJoCo's viewer")
     p.add_argument("--portable", action="store_true", help="make a folder you can move or zip")
     a = p.parse_args(argv)
     try:
         motors = _motors(a.motor, a.rotor_inertia)
         drive = _drive(a.drive) if a.drive else ""
-        result = convert(a.folder, a.out, a.robot_mass, a.velocity, a.visual, a.portable, motors)
+        result = convert(a.folder, a.out, a.robot_mass, a.velocity, a.visual, a.portable, motors, a.openings)
     except ConvertError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
