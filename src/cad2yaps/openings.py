@@ -13,6 +13,8 @@ triangles. The hull of a cut soup is also the hull of the cut solid, because a s
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +46,11 @@ class Shapes:
 
 def shapes(glb: Path, above: float | None = None) -> Shapes:
     """The part as many convex shapes, in the file's own frame. ``above`` leaves out everything below that height."""
+    return _shapes(glb.read_bytes(), above)
+
+
+@lru_cache(maxsize=16)  # the web page converts a robot with motors twice, and people build again with another weight
+def _shapes(glb: bytes, above: float | None) -> Shapes:
     up = np.array([0.0, 0.0, 1.0])
     pieces, small = [], 0
     for soup in _pieces(glb):
@@ -90,10 +97,10 @@ def clip(soup: np.ndarray, direction: np.ndarray, start: float) -> np.ndarray:
     return np.concatenate(out)
 
 
-def _pieces(glb: Path) -> list[np.ndarray]:
+def _pieces(glb: bytes) -> list[np.ndarray]:
     """Each separate piece of CAD: triangles that share corners. Parts of different colors never share any."""
     out = []
-    for mesh in trimesh.load(glb, force="scene").dump(concatenate=False):
+    for mesh in trimesh.load(BytesIO(glb), file_type="glb", force="scene").dump(concatenate=False):
         if not isinstance(mesh, trimesh.Trimesh) or not len(mesh.faces):
             continue
         mesh = trimesh.Trimesh(mesh.vertices, mesh.faces, process=False)

@@ -50,6 +50,8 @@ let configText = "";
 const list = window.cad2Mechanisms($("mechanisms"), { spins: true, ratios: true }); // mechanisms.js
 let found = null; // what the export says about its mechanisms
 const motors = new Map(); // joint -> what was typed for its motors: { count, model, reduction, diameter, unit }
+const opened = new Set(); // the joints whose parts keep their openings, and FRAME
+const FRAME = ""; // no joint has this name
 let driveModel = null; // the drive motor that the person chose, or null while it is the guess
 let unread = ""; // which file to change, when the ones chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
@@ -97,7 +99,7 @@ async function lookAtExport(box) {
   looked = false;
   unread = "";
   $("error").hidden = $("file-error").hidden = true;
-  $("mechanisms").hidden = $("motors-step").hidden = true;
+  $("mechanisms").hidden = $("openings-box").hidden = $("motors-step").hidden = true;
   $("leave-out-row").hidden = $("name-row").hidden = !!configText;
   $("config-clear").hidden = !configText;
   refresh();
@@ -114,14 +116,17 @@ async function lookAtExport(box) {
     if (list.show(found)) {
       startOver();
       motors.clear();
+      opened.clear();
+      $("openings-box").open = false;
       driveModel = null;
       $("drive-kind").value = $("drive-reduction").value = "";
     }
     drawMotors();
+    drawOpenings();
     settled = typed();
     looked = true;
     count("listed");
-    $("mechanisms").hidden = false;
+    $("mechanisms").hidden = $("openings-box").hidden = false;
     $("motors-step").hidden = false;
     $("mechanism-motors").hidden = !found.mates.length;
     $("inspect-status").hidden = true;
@@ -191,8 +196,19 @@ function drawMotors() {
       el("td", {}, ...(m.units === "m" ? [box("diameter", "spool, sprocket or pulley diameter", "any"), " ", unit] : ["Not needed"])));
   }));
 }
+
+// One box for each mechanism, with everything that moves with it, and one for the frame.
+function drawOpenings() {
+  const places = [...drivers().map((m) => [m.joint, m.label]), [FRAME, "The frame, with the wheels"]];
+  $("openings").replaceChildren(...places.map(([joint, text]) => {
+    const box = el("input", { type: "checkbox", checked: opened.has(joint) });
+    box.onchange = () => (box.checked ? opened.add(joint) : opened.delete(joint));
+    return el("label", {}, box, el("span", { textContent: text }));
+  }));
+}
+
 // Linking mates changes which ones have a motor. The list draws itself first, then the event gets here.
-for (const type of ["click", "change"]) $("mechanisms").addEventListener(type, drawMotors);
+for (const type of ["click", "change"]) $("mechanisms").addEventListener(type, () => { drawMotors(); drawOpenings(); });
 
 function chosenMotors() {
   const chosen = {};
@@ -224,6 +240,8 @@ function options() {
     spin: list.spinning(),
     leave_out: $("leave-out").value.split(",").map((s) => s.trim()).filter(Boolean),
     robot_mass: mass ? Number(mass) * Number($("mass-unit").value) : null,
+    openings: drivers().map((m) => m.joint).filter((joint) => opened.has(joint)),
+    open_frame: opened.has(FRAME),
     drive: chosenDrive(),
     motors: chosenMotors(),
   };
@@ -240,12 +258,13 @@ async function build() {
     $("inputs").inert = true;
     refresh();
     $("stage").textContent = "Starting";
-    $("elapsed").textContent = "A full robot can take a minute.";
+    const patience = chosen.open_frame ? "With the frame's openings, this can take a few minutes." : "A full robot can take a minute.";
+    $("elapsed").textContent = patience;
     $("build").hidden = $("back").hidden = true;
     $("progress").hidden = false;
     $("progress").scrollIntoView({ behavior: "smooth", block: "nearest" });
     const start = Date.now();
-    timer = setInterval(() => ($("elapsed").textContent = `${Math.round((Date.now() - start) / 1000)} s. A full robot can take a minute.`), 1000);
+    timer = setInterval(() => ($("elapsed").textContent = `${Math.round((Date.now() - start) / 1000)} s. ${patience}`), 1000);
     const zip = await exportFile.arrayBuffer();
     const done = await ask("build", { zip, zipName: exportFile.name, options: chosen }, (text) => ($("stage").textContent = text));
     showResult(done);
@@ -282,7 +301,7 @@ function showResult({ job, name, data, picture }) {
     job.check.lean < LEAN
       ? ["MuJoCo opened it, and it stands level."]
       : [`MuJoCo opened it, but it leans ${job.check.lean.toFixed(0)}°. Something in the CAD may stick out below the wheels, such as a helper cube. Add its name to Parts to leave out, then build again.`, "warn"],
-    ...job.notes.map((note) => [note.replace("pass --robot-mass", "enter it in step 3"), note.startsWith("Changed") ? "" : "warn"]),
+    ...job.notes.map((note) => [note.replace("pass --robot-mass", "enter it in step 3").replace(/^chassis keeps/, "The frame keeps"), note.startsWith("Changed") || note.includes("keeps its openings") ? "" : "warn"]),
   ];
   $("facts").replaceChildren(...facts.map(([textContent, className = ""]) => el("li", { textContent, className })));
   $("download").href = url(data, "application/zip");

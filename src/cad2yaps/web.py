@@ -20,7 +20,7 @@ from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 
 from cad2yaps import __version__
-from cad2yaps.convert import ConvertError, Motor, convert, drive_line
+from cad2yaps.convert import CHASSIS, ConvertError, Motor, convert, drive_line
 from cad2yaps.motors import MODELS, part_model
 
 WORK = Path("/work/out")
@@ -236,7 +236,8 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
     """Build the robot into ``WORK``. Returns JSON: what the page shows, or {"error": ...}.
 
     ``options`` is JSON: ``config`` (text of an uploaded config, or ""), ``name``, ``links`` (cad2ascope's init_text), ``spin``
-    (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null) ``drive`` (``kind``, ``reduction``
+    (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null), ``openings`` (joints
+    whose parts keep their openings), ``open_frame`` (whether the chassis does), ``drive`` (``kind``, ``reduction``
     and maybe ``model`` of the drivetrain, or null) and ``motors`` (joint -> ``count``, ``reduction``, maybe ``model`` and, for one that slides, ``radius`` in meters).
     """
     global _name
@@ -263,9 +264,16 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         manifest = json.loads((ascope / "manifest.json").read_text(encoding="utf-8"))
         stage("Making the MuJoCo robot")
         velocity = {joints[j]["signal"] for j in o.get("spin") or [] if j in joints}
-        result = convert(ascope, robot, o.get("robot_mass"), velocity=velocity, visual=True, portable=True)
+        openings = {joints[j]["signal"] for j in o.get("openings") or [] if j in joints}
+        if o.get("open_frame"):
+            openings.add(CHASSIS)
+        if openings:
+            stage("Making the MuJoCo robot, and keeping its openings")
+        result = convert(
+            ascope, robot, o.get("robot_mass"), velocity=velocity, visual=True, portable=True, openings=openings
+        )
         motors = {joints[j]["signal"]: Motor(**m) for j, m in (o.get("motors") or {}).items() if j in joints}
-        lines = _with_motors(ascope, robot, o.get("robot_mass"), velocity, motors) if motors else []
+        lines = _with_motors(ascope, robot, o.get("robot_mass"), velocity, motors, openings) if motors else []
         shutil.copy(ascope / "report.md", robot / "report.md")
         _name = re.sub(r"[^A-Za-z0-9_-]+", "_", ascope.name.removeprefix("Robot_")).strip("_") or "robot"
         readme = README.format(
@@ -316,14 +324,21 @@ def _motors_help(lines: list[str]) -> str:
 
 
 def _with_motors(
-    ascope: Path, robot: Path, robot_mass: float | None, velocity: set[str], motors: dict[str, Motor]
+    ascope: Path,
+    robot: Path,
+    robot_mass: float | None,
+    velocity: set[str],
+    motors: dict[str, Motor],
+    openings: set[str],
 ) -> list[str]:
     """Add robot-motors.xml, which shares its meshes with robot.xml. Returns the Java line for each motor.
 
     robot.xml keeps its sliders, because MuJoCo's viewer and cad2yaps-drive can't hold a mechanism up with a motor.
     """
     out = WORK / "motors"
-    result = convert(ascope, out, robot_mass, velocity - set(motors), visual=True, portable=True, motors=motors)
+    result = convert(
+        ascope, out, robot_mass, velocity - set(motors), visual=True, portable=True, motors=motors, openings=openings
+    )
     shutil.copy(out / "robot.xml", robot / "robot-motors.xml")
     return [s["yaps_motor"] for s in result.signals if "yaps_motor" in s]
 
