@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from test_convert import COUPLED, edited
 
-from cad2yaps.convert import ConvertError, convert
+from cad2yaps.convert import ConvertError, Motor, convert
 from cad2yaps.drive import DRIVE_SPEED, MAX_ACCELERATION, TURN_SPEED, Driver, Inputs, deadband
 from cad2yaps.drive_viewer import Inbox
 from cad2yaps.drive_window import FONT, SIZE, Gamepad, corner, draw, main, read_keyboard, robot_folder
@@ -362,3 +362,9 @@ def test_a_top_heavy_robot_tips_when_driven_hard(tmp_path, mass_up_high, tips):
     hold(d, 1, forward=1)
     hold(d, 1, forward=-1)
     assert d.status()["tipped"] is tips
+
+
+def test_a_robot_with_motors_says_how_to_drive_it(tmp_path):
+    convert(COUPLED, tmp_path, motors={"wrist": Motor(1, 50)})
+    with pytest.raises(ConvertError, match="wrist.*without --motor"):
+        Driver(tmp_path)

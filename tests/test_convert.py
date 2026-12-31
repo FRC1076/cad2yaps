@@ -15,7 +15,7 @@ import trimesh
 from scipy.spatial.transform import Rotation
 
 from cad2yaps.cli import main
-from cad2yaps.convert import ConvertError, convert
+from cad2yaps.convert import ConvertError, Motor, convert
 
 COUPLED = Path(__file__).parent / "data" / "Robot_coupled"
 
@@ -400,3 +400,119 @@ def test_folders_without_measured_wheels_work_as_before(tmp_path):
 def test_a_robot_without_wheels_says_nothing_about_them(tmp_path, capsys):
     assert main([str(COUPLED), "-o", str(tmp_path)]) == 0
     assert "Wheels" not in capsys.readouterr().out
+
+
+MOTORS = {"elevator": Motor(2, 10, 0.0229, 6e-5), "wrist": Motor(1, 50)}
+
+
+def run_motors(result, goals, seconds=3.0, powered=True):
+    """Robot code with a position controller on each motor, and YAPS's sums for the motor, every 1 ms.
+
+    Reads and moves only what MechanismMotor does: the joint and the numbers in the line for YAPS.
+    Returns the signals at the end, and the most current that any motor took in the last half second.
+    """
+    ohms, volts_per_speed, torque_per_amp = 12 / 476.1, 0.0198, 0.0197  # about a Kraken X60
+    model, data = load(result)
+    model.opt.timestep = 0.001
+    mujoco.mj_forward(model, data)
+    ends, most = {}, 0.0
+    while data.time < seconds:
+        for s in result.signals:
+            name, line = s["signal"], s["yaps_motor"].rstrip(")").replace("Meters.of(", "").split(", ")
+            joint, count, reduction = line[1].strip('"'), int(line[3]), float(line[4])
+            turns = reduction / float(line[5]) if ".slide(" in line[0] else reduction
+            rotor, speed = data.joint(joint).qpos[0] * turns, data.joint(joint).qvel[0] * turns
+            volts = np.clip((goals[name] * MOTORS[name].turns - rotor) * 3 - speed * 0.005, -12, 12) * powered
+            amps = np.clip((volts - speed * volts_per_speed) / ohms, -120, 120) * count
+            data.ctrl[s["actuator_id"]] = amps * torque_per_amp * turns
+            ends[name] = rotor / MOTORS[name].turns  # what the robot code reads
+            if data.time > seconds - 0.5:
+                most = max(most, abs(amps))
+        mujoco.mj_step(model, data)
+    return ends, most, lambda manifest: body_poses(model, data, manifest)
+
+
+@pytest.mark.parametrize("edit", [lambda m: None, awkward])
+def test_motors_reach_signal_values(tmp_path, edit):
+    folder = edited(tmp_path, edit)
+    manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    result = convert(folder, tmp_path / "out", motors=MOTORS)
+    goals = {"elevator": 0.6, "wrist": 0.5}
+    ends, most, poses = run_motors(result, goals)
+    assert ends == pytest.approx(goals, abs=0.01)
+    for got, want in zip(poses(manifest), expected_poses(manifest, goals), strict=True):
+        np.testing.assert_allclose(got, want, atol=0.02)
+    assert 1 < most < 20  # against gravity, and steady. Without the rotors the motors shake at their limit.
+
+    ends, _, _ = run_motors(result, goals, powered=False)
+    assert abs(ends["elevator"] - goals["elevator"]) > 0.3
+
+
+def test_a_motor_is_what_yaps_accepts(tmp_path):
+    folder = edited(tmp_path, awkward)
+    result = convert(folder, tmp_path / "out", motors=MOTORS)
+    model, _ = load(result)
+    for name, joint in (("elevator", "j_elevator_stage1"), ("wrist", "j_wrist")):
+        a = model.actuator(name)
+        assert a.trnid[0] == model.joint(joint).id
+        assert a.gear[0] == a.gainprm[0] == 1
+        assert not a.biasprm.any()
+        assert a.ctrllimited[0] == 0
+    # The first stage moves half as far as the signal, and the wrist half as far and backwards.
+    assert [s["yaps_motor"] for s in result.signals] == [
+        'MechanismMotor.slide("elevator", "j_elevator_stage1", MOTOR, 2, 10, Meters.of(0.01145))',
+        'MechanismMotor.hinge("wrist", "j_wrist", MOTOR, 1, 100)',
+    ]
+    assert model.joint("j_elevator_stage1").armature[0] == pytest.approx(2 * 6e-5 * (10 / 0.01145) ** 2)
+    assert model.joint("j_elevator_carriage").armature[0] == 0  # counted once
+    assert model.joint("j_wrist").armature[0] == pytest.approx(5e-5 * 100**2)
+    assert [n for n in result.notes if "guess" in n and "wrist" in n and "elevator" not in n]
+    stage, wrist = model.joint("j_elevator_stage1"), model.joint("j_wrist")
+    np.testing.assert_allclose(stage.range - stage.qpos0, [0, 0.7], atol=1e-6)
+    np.testing.assert_allclose(wrist.range - wrist.qpos0, [-1.5, 1.5], atol=1e-6)
+
+
+def test_uneven_limits_turn_around_with_a_reversed_joint(tmp_path):
+    folder = edited(tmp_path, lambda m: m["components"][2].update(direction=-1, limits=[-0.2, 1.5]))
+    joint = load(convert(folder, tmp_path / "out", motors={"wrist": MOTORS["wrist"]}))[0].joint("j_wrist")
+    np.testing.assert_allclose(joint.range - joint.qpos0, [-1.5, 0.2], atol=1e-6)
+
+
+def test_other_signals_keep_their_actuators(tmp_path):
+    before = load(convert(COUPLED, tmp_path / "a"))[0]
+    result = convert(COUPLED, tmp_path / "b", motors={"elevator": MOTORS["elevator"]})
+    after = load(result)[0]
+    for part in ("gainprm", "biasprm", "gear", "ctrlrange"):
+        np.testing.assert_allclose(getattr(after.actuator("wrist"), part), getattr(before.actuator("wrist"), part))
+    assert [s["command"] for s in result.signals] == ["motor", "position"]
+
+
+def test_motors_from_the_command_line(tmp_path, capsys):
+    args = [str(COUPLED), "-o", str(tmp_path), "--motor", "elevator=2,10,0.0229", "--rotor-inertia", "elevator=6e-5"]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert '  MechanismMotor.slide("elevator", "j_elevator_stage1", MOTOR, 2, 10, Meters.of(0.01145))' in out
+    assert "guess" not in out
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--motor", "elevator"], "write it like"),
+        (["--motor", "elevator=two,10,0.02"], "write it like"),
+        (["--motor", "elevator=1,10,0.02,3"], "write it like"),
+        (["--motor", "elevator=1,10"], "needs the radius"),
+        (["--motor", "wrist=1,10,0.02"], "no drum radius"),
+        (["--motor", "wrist=0,10"], "more than 0"),
+        (["--motor", "wrist=1,nan"], "more than 0"),
+        (["--motor", "wrist=1,10", "--rotor-inertia", "wrist=0"], "more than 0"),
+        (["--motor", "hood=1,10"], "elevator, wrist"),
+        (["--motor", "wrist=1,10", "--velocity", "wrist"], "only --motor"),
+        (["--motor", "wrist=1,10", "--motor", "wrist=1,10"], "two --motor"),
+        (["--rotor-inertia", "wrist=6e-5"], "has none"),
+        (["--motor", "wrist=1,10", "--rotor-inertia", "wrist"], "write it like"),
+    ],
+)
+def test_motor_mistakes_are_explained(tmp_path, capsys, args, message):
+    assert main([str(COUPLED), "-o", str(tmp_path / "out"), *args]) == 1
+    assert message in capsys.readouterr().err

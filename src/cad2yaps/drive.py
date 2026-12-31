@@ -95,6 +95,11 @@ class Driver:
                 f"cad2yaps can't open the robot in {folder}. Pass the folder it was converted into, and convert the "
                 f"robot again if that folder was moved. ({e})"
             ) from None
+        if motors := [s["signal"] for s in self.signals if s["command"] == "motor"]:
+            raise ConvertError(
+                f"This robot has motors that only robot code in YAPS can run: {', '.join(motors)}. To drive it here, "
+                "convert it into another folder without --motor."
+            )
         self.data = mujoco.MjData(self.model)
         self.robot = self.model.body("robot").id
         # The model's only bodies are the robot's. The wheels do the pushing, so its hulls slide freely.
