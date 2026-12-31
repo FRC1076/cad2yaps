@@ -49,7 +49,7 @@ const count = (what, ...about) => window.cad2Count?.[what](...about); // count.j
 let configText = "";
 const list = window.cad2Mechanisms($("mechanisms"), { spins: true, ratios: true }); // mechanisms.js
 let found = null; // what the export says about its mechanisms
-const motors = new Map(); // joint -> what was typed for its motors: { count, reduction, drum, unit }
+const motors = new Map(); // joint -> what was typed for its motors: { count, model, reduction, diameter, unit }
 let unread = ""; // which file to change, when the ones chosen now could not be read
 let looked = false; // whether the list shows the export that is chosen now
 let look = 0; // the newest look at an export; older answers are ignored
@@ -140,8 +140,11 @@ function drivers() {
 }
 
 function drawMotors() {
+  const guessed = drivers().some((m) => m.motor);
+  $("motors-found").hidden = !found.motors_found;
+  $("motors-found").textContent = `Found in your CAD: ${found.motors_found}. ${guessed ? "The motor in each row is guessed from that. Change it if it's wrong." : "There is more than one kind, so choose the motor in each row."}`;
   $("motor-rows").replaceChildren(...drivers().map((m) => {
-    if (!motors.has(m.joint)) motors.set(m.joint, { count: "", reduction: "", drum: "", unit: "in" });
+    if (!motors.has(m.joint)) motors.set(m.joint, { count: "", reduction: "", diameter: "", unit: "in" });
     const typed = motors.get(m.joint);
     const box = (key, about, step) => {
       const input = el("input", { type: "number", min: "0", step, value: typed[key], inputMode: "decimal" });
@@ -153,11 +156,16 @@ function drawMotors() {
     unit.setAttribute("aria-label", `${m.label}: unit of the diameter`);
     unit.value = typed.unit;
     unit.onchange = () => (typed.unit = unit.value);
+    const model = el("select", {}, ...found.motor_models.map(([value, text]) => new Option(text, value)), new Option("Other, or not sure", ""));
+    model.setAttribute("aria-label", `${m.label}: which motor`);
+    model.value = typed.model ?? m.motor; // the guess, until the person chooses
+    model.onchange = () => (typed.model = model.value);
     return el("tr", {},
       el("th", { scope: "row", textContent: m.label }),
       el("td", {}, box("count", "how many motors", "1")),
-      el("td", {}, box("reduction", "motor turns for one turn", "any")),
-      el("td", {}, ...(m.units === "m" ? [box("drum", "drum or sprocket diameter", "any"), " ", unit] : ["Not needed"])));
+      el("td", {}, model),
+      el("td", {}, box("reduction", "gear reduction", "any")),
+      el("td", {}, ...(m.units === "m" ? [box("diameter", "spool, sprocket or pulley diameter", "any"), " ", unit] : ["Not needed"])));
   }));
 }
 // Linking mates changes which ones have a motor. The list draws itself first, then the event gets here.
@@ -166,18 +174,18 @@ for (const type of ["click", "change"]) $("mechanisms").addEventListener(type, d
 function chosenMotors() {
   const chosen = {};
   for (const m of drivers()) {
-    const { count, reduction, drum, unit } = motors.get(m.joint);
+    const { count, model = m.motor, reduction, diameter, unit } = motors.get(m.joint);
     const slides = m.units === "m";
-    if (!count && !reduction && !(slides && drum)) continue;
-    const values = [count, reduction, ...(slides ? [drum] : [])].map(Number);
+    if (!count && !reduction && !(slides && diameter)) continue; // a guessed motor doesn't fill in a row
+    const values = [count, reduction, ...(slides ? [diameter] : [])].map(Number);
     if (!values.every((v) => v > 0) || !Number.isInteger(values[0])) {
-      throw new Error(`The motors of ${m.label} need a whole number of motors, the motor turns${slides ? " and the diameter" : ""}, all above 0. Or leave the whole row empty.`);
+      throw new Error(`The motors of ${m.label} need a whole number of motors${slides ? ", the gear reduction and the diameter, all" : " and the gear reduction, both"} above 0. Or leave the row without numbers.`);
     }
-    chosen[m.joint] = { count: values[0], reduction: values[1] };
+    chosen[m.joint] = { count: values[0], reduction: values[1], model: model || null };
     if (slides) {
-      const diameter = values[2] * (unit === "in" ? 0.0254 : 0.001); // meters
-      if (diameter > 0.3) throw new Error(`The drum of ${m.label} is too big: ${drum} ${unit}. Check the number and its unit.`);
-      chosen[m.joint].drum_radius = diameter / 2;
+      const meters = values[2] * (unit === "in" ? 0.0254 : 0.001);
+      if (meters > 0.3) throw new Error(`The spool, sprocket or pulley of ${m.label} is too big: ${diameter} ${unit}. Check the number and its unit.`);
+      chosen[m.joint].radius = meters / 2;
     }
   }
   return chosen;
@@ -259,6 +267,7 @@ function showResult({ job, name, data, picture }) {
   $("yaps-height-part").hidden = !job.yaps_height;
   $("yaps-height").textContent = job.yaps_height;
   $("yaps-motors-part").hidden = !job.motors.length;
+  $("yaps-motor-change").hidden = !job.motors.some((line) => line.includes(" MOTOR, "));
   $("yaps-motors").textContent = job.motors.join(",\n");
   $("yaps").hidden = !job.yaps_height && !job.motors.length;
   $("copy-drive").textContent = $("copy-yaps-height").textContent = $("copy-yaps-motors").textContent = "Copy";

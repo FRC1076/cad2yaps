@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from cad2yaps.convert import ConvertError, Motor, convert
+from cad2yaps.motors import MODELS, find_model
 
 
 def _meters(text: str) -> float:
@@ -20,7 +21,7 @@ def _meters(text: str) -> float:
 
 
 def _motors(specs: list[str], rotors: list[str]) -> dict[str, Motor]:
-    """``elevator=2,10,0.0229`` and ``elevator=6e-5``, by signal."""
+    """``elevator=2xKrakenX60,10,0.0229`` and ``elevator=6e-5``, by signal."""
     inertia, motors = {}, {}
     for spec in rotors:
         signal, _, value = spec.rpartition("=")
@@ -34,14 +35,21 @@ def _motors(specs: list[str], rotors: list[str]) -> dict[str, Motor]:
             count, reduction, *radius = values.split(",")
             if not signal or len(radius) > 1:
                 raise ValueError
+            count, _, name = count.partition("x")
+            model = find_model(name) if name else None
             motor = Motor(
-                int(count), float(reduction), _meters(radius[0]) if radius else None, inertia.pop(signal, None)
+                int(count), float(reduction), _meters(radius[0]) if radius else None, inertia.pop(signal, None), model
             )
         except ValueError:
             raise ConvertError(
-                f"--motor {spec}: write it like elevator=2,10,0.9in (motors, motor turns per turn of the drum, drum "
-                "radius), or wrist=1,50 for something that turns."
+                f"--motor {spec}: write it like elevator=2xKrakenX60,10,0.9in (motors, gear reduction, and radius of the "
+                "spool, sprocket or pulley), or wrist=1xNeo,50 for something that turns."
             ) from None
+        if name and not model:
+            raise ConvertError(
+                f"--motor {spec}: cad2yaps doesn't know the motor {name.strip()!r}. Use one of these, or only the number of "
+                f"motors: {', '.join(MODELS)}."
+            )
         if signal in motors:
             raise ConvertError(f"{signal} has two --motor options. Motors on one gearbox are one, with a higher count.")
         motors[signal] = motor
@@ -64,9 +72,11 @@ def main(argv: list[str] | None = None) -> int:
         "--motor",
         action="append",
         default=[],
-        metavar="SIGNAL=COUNT,REDUCTION[,RADIUS]",
-        help="give this signal real motors for robot code in YAPS: how many, motor turns per turn of the drum or arm, "
-        "and for a signal in meters the drum's radius, in meters or like 0.9in (repeatable)",
+        metavar="SIGNAL=COUNT[xMOTOR],REDUCTION[,RADIUS]",
+        help="give this signal real motors for robot code in YAPS, like elevator=2xKrakenX60,10,0.9in: how many and which, "
+        "the gear reduction (motor turns for one turn of the spool, arm or wheel), and for a signal in meters the radius "
+        "of the spool, sprocket or pulley, in meters or with a unit (repeatable). "
+        f"Motors: {', '.join(MODELS)}. For another motor, give only how many",
     )
     p.add_argument(
         "--rotor-inertia",
@@ -90,7 +100,10 @@ def main(argv: list[str] | None = None) -> int:
     for s in result.signals:
         print(f"  {s['actuator_id']}: {s['signal']} ({s['command']}, {s['units']})")
     if lines := [s["yaps_motor"] for s in result.signals if "yaps_motor" in s]:
-        print("Motors: for YAPS, copy this and change MOTOR to yours, such as DCMotor::getKrakenX60Foc")
+        change = any(" MOTOR, " in line for line in lines)
+        print(
+            f"Motors: for YAPS, copy this{' and change MOTOR to yours, such as DCMotor::getKrakenX60' if change else ''}"
+        )
         for line in lines:
             print(f"  {line}")
     if result.wheels:

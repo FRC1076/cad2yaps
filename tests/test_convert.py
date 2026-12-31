@@ -494,7 +494,7 @@ def test_other_signals_keep_their_actuators(tmp_path):
 
 
 @pytest.mark.parametrize("radius", ["0.02286", "0.02286m", "22.86mm", "0.9in", "0.9 in"])
-def test_a_drum_radius_can_have_a_unit(tmp_path, capsys, radius):
+def test_a_radius_can_have_a_unit(tmp_path, capsys, radius):
     assert main([str(COUPLED), "-o", str(tmp_path), "--motor", f"elevator=2,10,{radius}"]) == 0
     assert "MOTOR, 2, 10, Meters.of(0.01143))" in capsys.readouterr().out
 
@@ -504,7 +504,21 @@ def test_motors_from_the_command_line(tmp_path, capsys):
     assert main(args) == 0
     out = capsys.readouterr().out
     assert '  MechanismMotor.slide("elevator", "j_elevator_stage1", MOTOR, 2, 10, Meters.of(0.01145))' in out
-    assert "guess" not in out
+    assert "guess" not in out and "change MOTOR to yours" in out
+
+
+def test_the_command_can_name_the_motor(tmp_path, capsys):
+    args = ["--motor", "elevator=2xKrakenX60Foc,10,0.9in", "--motor", "wrist=1 x NEO 1.1,50"]
+    assert main([str(COUPLED), "-o", str(tmp_path), *args]) == 0
+    out = capsys.readouterr().out
+    assert '"j_elevator_stage1", DCMotor::getKrakenX60Foc, 2, 10, Meters.of(0.01143))' in out
+    assert 'MechanismMotor.hinge("wrist", "j_wrist", DCMotor::getNeo, 1, ' in out
+    assert "MOTOR" not in out
+
+
+def test_only_a_known_motor_gets_into_the_java():
+    with pytest.raises(ConvertError, match="Choose one of these: KrakenX60, "):
+        convert(COUPLED, Path("unused"), motors={"wrist": Motor(1, 50, model="Neo3")})
 
 
 @pytest.mark.parametrize(
@@ -514,10 +528,12 @@ def test_motors_from_the_command_line(tmp_path, capsys):
         (["--motor", "elevator=two,10,0.02"], "write it like"),
         (["--motor", "elevator=1,10,0.02,3"], "write it like"),
         (["--motor", "elevator=1,10"], "needs the radius"),
-        (["--motor", "wrist=1,10,0.02"], "no drum radius"),
+        (["--motor", "wrist=1,10,0.02"], "needs no radius"),
         (["--motor", "elevator=2,10,1.8"], "too big"),  # inches, or a diameter
         (["--motor", "elevator=2,10,1ft"], "write it like"),
         (["--motor", "wrist=0,10"], "more than 0"),
+        (["--motor", "wrist=1xNeo3,10"], "doesn't know the motor 'Neo3'. Use one of these, or only"),
+        (["--motor", "wrist=KrakenX60,10"], "write it like"),
         (["--motor", "wrist=1,nan"], "more than 0"),
         (["--motor", "wrist=1,10", "--rotor-inertia", "wrist=0"], "more than 0"),
         (["--motor", "hood=1,10"], "elevator, wrist"),

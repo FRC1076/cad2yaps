@@ -84,12 +84,12 @@ def test_motors_get_a_robot_file_of_their_own(tmp_path):
     linked = Path(build(**OPTIONS, links=links, spin=["j_wrist"])["folder"])
     before = (linked / "robot.xml").read_bytes(), (linked / "signals.json").read_bytes()
     motors = {
-        first: {"count": 2, "reduction": 10, "drum_radius": 1.8 / 2 * 0.0254},
-        "j_wrist": {"count": 1, "reduction": 3},
+        first: {"count": 2, "reduction": 10, "radius": 1.8 / 2 * 0.0254, "model": "KrakenX60"},
+        "j_wrist": {"count": 1, "reduction": 3, "model": None},
     }
     job = build(**OPTIONS, links=links, spin=["j_wrist"], motors=motors)
-    assert job["motors"] == [  # the diameter is of the drum that moves the whole elevator, and one stage moves half
-        f'MechanismMotor.slide("elevator", "{first}", MOTOR, 2, 10, Meters.of(0.01143))',
+    assert job["motors"] == [  # the diameter is of the spool that moves the whole elevator, and one stage moves half
+        f'MechanismMotor.slide("elevator", "{first}", DCMotor::getKrakenX60, 2, 10, Meters.of(0.01143))',
         'MechanismMotor.hinge("wrist", "j_wrist", MOTOR, 1, 3)',
     ]
     robot = unzip(web.download()[1], tmp_path / "zip")
@@ -99,7 +99,65 @@ def test_motors_get_a_robot_file_of_their_own(tmp_path):
     assert model.body_mass.sum() == pytest.approx(50)
     assert not model.actuator_biasprm.any() and (model.actuator_gear[:, 0] == 1).all()
     readme = (robot / "README.txt").read_text(encoding="utf-8")
-    assert "- robot-motors.xml" in readme and all(f"   {line}\n" in readme for line in job["motors"])
+    assert "- robot-motors.xml" in readme and ",\n".join(f"   {line}" for line in job["motors"]) in readme
+    assert "change MOTOR to your motor" in readme  # the wrist's
+    motors["j_wrist"]["model"] = "Neo"
+    readme = Path(build(**OPTIONS, links=links, motors=motors)["folder"]) / "README.txt"
+    assert "withMechanisms(...):\n" in (text := readme.read_text(encoding="utf-8")) and "MOTOR" not in text
+
+
+def with_parts(path: Path, parts: list[tuple[str, str]]) -> str:
+    """The test robot with more parts on it: (link that carries it, name). A name with "!" is one of Onshape's empty links."""
+    shape = '<visual><geometry><mesh filename="meshes/wrist.glb"/></geometry></visual>'
+    more = "".join(
+        f'<link name="{name.strip("!")}">{"" if "!" in name else shape}</link><joint name="f{i}" type="fixed">'
+        f'<parent link="{on}"/><child link="{name.strip("!")}"/></joint>'
+        for i, (on, name) in enumerate(parts)
+    )
+    with zipfile.ZipFile(EXPORT) as old, zipfile.ZipFile(path, "w") as new:
+        for name in old.namelist():
+            data = old.read(name)
+            new.writestr(
+                name, data.replace(b"</robot>", f"{more}</robot>".encode()) if name.endswith(".urdf") else data
+            )
+    return str(path)
+
+
+X60, NEO = "kraken_x60_brushless_motor", "neo_brushless_motor"
+
+
+@pytest.mark.parametrize(
+    ("parts", "says", "guesses"),
+    [
+        ([], "", ["", "", ""]),
+        ([("drivetrain", "kraken_x60_back_cap__wcp_")], "", ["", "", ""]),
+        (  # one kind on the whole robot. The empty link isn't a second motor.
+            [("drivetrain", X60), (X60, f"!{X60}__1_"), ("drivetrain", f"{X60}_1")],
+            "2 Kraken X60 on the drivetrain",
+            ["KrakenX60"] * 3,
+        ),
+        (  # two kinds: what carries the first stage has both, and nothing carries the last mate but a part with one kind
+            [("drivetrain", X60), ("drivetrain", NEO), ("CARRIER", f"{NEO}_1")],
+            "1 Kraken X60 on the drivetrain, 1 REV NEO (V1 or V1.1) on the drivetrain, 1 REV NEO (V1 or V1.1) on PLACE",
+            ["", "", "Neo"],
+        ),
+    ],
+)
+def test_the_motor_is_guessed_from_the_cad(tmp_path, parts, says, guesses):
+    plain = json.loads(web.inspect(str(EXPORT)))
+    last = plain["mates"][-1]
+    with zipfile.ZipFile(EXPORT) as z:
+        urdf = ET.fromstring(z.read(next(n for n in z.namelist() if n.endswith(".urdf"))))
+    carrier = next(j.find("child").get("link") for j in urdf.iter("joint") if j.get("name") == last["rides_on"])
+    export = with_parts(tmp_path / "e.zip", [(on.replace("CARRIER", carrier), name) for on, name in parts])
+    found = json.loads(web.inspect(export))
+    assert found["motors_found"] == says.replace("PLACE", last["rides_on"].removeprefix("j_"))
+    assert [m["motor"] for m in found["mates"]] == guesses
+    assert ["KrakenX60Foc", "Kraken X60 with FOC"] in found["motor_models"]
+    config = web.starter_config(export, "", {}, [])
+    again = json.loads(web.inspect(export, config))
+    assert again["from_config"] and again["motors_found"] == found["motors_found"]
+    assert all(m["motor"] == guesses[found["joints"].index(m["joint"])] for m in again["mates"])
 
 
 def test_without_motors_nothing_mentions_them():
@@ -309,7 +367,7 @@ def test_spinning_parts_are_guessed_from_their_names(name, spins):
         ({"config": "robot: 5"}, "the config"),
         ({"robot_mass": -1}, "more than 0"),
         ({"motors": {"j_wrist": {"count": 0, "reduction": 3}}}, "more than 0"),
-        ({"motors": {"j_elevator_stage1": {"count": 1, "reduction": 3, "drum_radius": 1.8}}}, "too big"),
+        ({"motors": {"j_elevator_stage1": {"count": 1, "reduction": 3, "radius": 1.8}}}, "too big"),
         ({"links": {"j_nope": {"with": ""}}}, "j_nope"),
     ],
 )

@@ -16,10 +16,12 @@ import re
 import shutil
 import traceback
 import zipfile
-from pathlib import Path
+from collections import Counter, defaultdict
+from pathlib import Path, PurePosixPath
 
 from cad2yaps import __version__
 from cad2yaps.convert import ConvertError, Motor, convert
+from cad2yaps.motors import MODELS, part_model
 
 WORK = Path("/work/out")
 MOVED_BACK = "in the wrong place"  # in cad2ascope's warnings about parts and connectors that Onshape's export misplaced
@@ -49,7 +51,7 @@ To drive it, with a gamepad or the keyboard
 In MuJoCo's viewer, the sliders under Control move the mechanisms. Press 3 to show or hide the collision shapes, and 2 for the CAD shapes.
 
 What is in here
-- robot.xml: the robot, {mass:.1f} kg ({pounds:.0f} lb), on a flat floor
+- robot.xml: the robot, {mass:.1f} kg ({pounds:.0f} lb), on a flat floor{robot_for}
 {motors_file}- meshes: its shapes
 - signals.json: for each mechanism, its actuator number, units, range and starting value
 - advantagescope.yaml: the settings used, which you can edit and use again on the page
@@ -70,13 +72,13 @@ your CAD, so it is wrong if you left them out.
 
 """
 MOTORS_FILE = """\
-- robot-motors.xml: the same robot with your motors, for robot code in YAPS. It has no sliders that hold a position
+- robot-motors.xml: the same robot, for your robot code in YAPS. A mechanism with motors has no slider that holds it, so
+  it falls until your code runs the motors
 """
 MOTORS = """\
 
 To run your own mechanism code in YAPS
-Give RobotModel.fromMjcf(...) robot-motors.xml instead of robot.xml. Pass these to withMechanisms(...), and change MOTOR
-to your motor, such as DCMotor::getKrakenX60Foc:
+Give RobotModel.fromMjcf(...) robot-motors.xml instead of robot.xml. Pass these to withMechanisms(...){change}:
 {lines}
 The rotor inertia is a guess, 0.00005 kg m^2 for each motor. The whole example is at
 https://github.com/FRC1076/cad2yaps#run-your-own-mechanism-code
@@ -116,7 +118,10 @@ def inspect(zip_path: str, config_text: str = "") -> str:
         data = _yaml(config_text) if config_text else None
         with load_export(Path(zip_path)) as export:
             found = mechanisms(export.robot)
-        found["joints"] = [m["joint"] for m in found["mates"]]
+            in_cad = _motors_in(export.robot, {m["joint"] for m in found["mates"]})
+        carrier = {m["joint"]: m["rides_on"] for m in found["mates"]}
+        found["joints"] = list(carrier)
+        found["motor_models"] = list(MODELS.items())
         if data:
             mates, seen = [], set()
             for joint, entry in (data.get("joints") or {}).items():
@@ -126,15 +131,55 @@ def inspect(zip_path: str, config_text: str = "") -> str:
                 seen.add(signal)
                 units = data["signals"][signal]["units"]
                 mates.append({"joint": joint, "label": signal, "units": units, "with": "", "spins": _spins(signal)})
+                mates[-1]["motor"] = _guess(in_cad, carrier.get(joint, ""))
+            found["motors_found"] = _say(in_cad)
             return json.dumps(
                 found | {"mates": mates, "suggestions": [], "stages": [], "still": [], "from_config": True}
             )
         for m in found["mates"]:
             m["label"] = m["joint"].removeprefix("j_")
             m["spins"] = m["units"] == "rad" and _spins(m["joint"])
+            m["motor"] = _guess(in_cad, m["rides_on"])
+        found["motors_found"] = _say(in_cad)
         return json.dumps(found | {"from_config": False})
     except BaseException as e:  # noqa: BLE001 (every failure goes back to the page as a message)
         return _error(e)
+
+
+def _motors_in(robot, listed: set[str]) -> dict[str, Counter]:
+    """The motors in the CAD, by the mate that carries them, or "" for the drivetrain: {place: {model: how many}}.
+
+    Onshape also exports empty links that are named after a part, so only links with a shape count.
+    """
+    place, found = {robot.root: ""}, defaultdict(Counter)
+    for joint in robot.walk():
+        place[joint.child] = joint.name if joint.name in listed else place[joint.parent]
+    for name, link in robot.links.items():
+        if link.visuals:
+            meshes = [part_model(PurePosixPath(v.mesh).stem) for v in link.visuals]
+            model = part_model(name)
+            found[place[name]].update([model] if model else filter(None, meshes))
+    return {where: motors for where, motors in found.items() if motors}
+
+
+def _guess(in_cad: dict[str, Counter], carrier: str) -> str:
+    """The motor that a mechanism probably has, or "". The person can change it.
+
+    It is the only kind on the robot, or else the only kind on the part that carries the mechanism.
+    """
+    for kinds in (set().union(*in_cad.values()), set(in_cad.get(carrier, ()))):
+        if len(kinds) == 1:
+            return kinds.pop()
+    return ""
+
+
+def _say(in_cad: dict[str, Counter]) -> str:
+    """Like "8 Kraken X60 on the drivetrain, 4 Kraken X60 on wrist", or "" if no motor was recognized."""
+    return ", ".join(
+        f"{count} {MODELS[model]} on {where.removeprefix('j_') or 'the drivetrain'}"
+        for where, motors in sorted(in_cad.items())  # the drivetrain first
+        for model, count in motors.items()
+    )
 
 
 def _yaml(text: str) -> dict:
@@ -176,7 +221,7 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
 
     ``options`` is JSON: ``config`` (text of an uploaded config, or ""), ``name``, ``links`` (cad2ascope's init_text), ``spin``
     (joints whose signal is a speed), ``leave_out`` (name patterns), ``robot_mass`` (kg, or null) and ``motors`` (joint ->
-    ``count``, ``reduction`` and, for one that slides, ``drum_radius`` in meters).
+    ``count``, ``reduction``, maybe ``model`` and, for one that slides, ``radius`` in meters).
     """
     global _name
     from cad2ascope.build import build as build_folder
@@ -214,8 +259,9 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
             drive=DRIVE,
             file=f"{_name}-mujoco.zip",
             height=YAPS_HEIGHT.format(line=result.yaps_height) if result.yaps_height else "",
+            robot_for=". For MuJoCo's viewer and cad2yaps-drive" if lines else "",
             motors_file=MOTORS_FILE if lines else "",
-            motors=MOTORS.format(lines="\n".join(f"   {line}" for line in lines)) if lines else "",
+            motors=_motors_help(lines) if lines else "",
         )
         (robot / "README.txt").write_text(readme, encoding="utf-8", newline="\n")
         stage("Drawing a picture of it")
@@ -235,6 +281,14 @@ def build(zip_path: str, options: str = "{}", progress=None) -> str:
         )
     except BaseException as e:  # noqa: BLE001
         return _error(e)
+
+
+def _motors_help(lines: list[str]) -> str:
+    change = any(" MOTOR, " in line for line in lines)
+    return MOTORS.format(
+        lines=",\n".join(f"   {line}" for line in lines),
+        change=",\nand change MOTOR to your motor, such as DCMotor::getKrakenX60" if change else "",
+    )
 
 
 def _with_motors(
