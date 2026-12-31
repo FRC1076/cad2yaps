@@ -26,7 +26,7 @@ MODELS = {
 OTHER_NAMES = {"neov1": "Neo", "neov11": "Neo", "neo11": "Neo", "neo20": "Neo2", "vortex": "NeoVortex"}
 
 # Whole names, because a robot also has "kraken_x60_back_cap", "cim_shaft_clip" and motor controllers. Only the names of
-# the Kraken X60 and the CIM were seen in real exports. The others are what vendors call their parts.
+# the Kraken X60, the Kraken X44 and the CIM were seen in real exports. The others are what vendors call their parts.
 _MOTOR = "(_brushless)?(_dc)?_motor"
 PARTS = {
     model: re.compile(rf"((ctre?|wcp|vex(pro)?|rev(_robotics)?|am|andymark|\d+)_)*({names})")

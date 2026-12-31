@@ -8,7 +8,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from cad2yaps.convert import ConvertError, Motor, convert
+from cad2yaps.convert import ConvertError, Motor, convert, drive_line
 from cad2yaps.motors import MODELS, find_model
 
 
@@ -58,6 +58,29 @@ def _motors(specs: list[str], rotors: list[str]) -> dict[str, Motor]:
     return motors
 
 
+def _drive(spec: str) -> str:
+    """``swerve=KrakenX60Foc,6.75`` or ``swerve=6.75``, as the line for YAPS."""
+    kind, equals, values = spec.partition("=")
+    if equals and kind != "swerve":
+        return drive_line(kind, 1.0)  # which says why not
+    *name, reduction = values.split(",")
+    try:
+        if len(name) > 1:
+            raise ValueError
+        turns = float(reduction)
+    except ValueError:
+        raise ConvertError(
+            f"--drive {spec}: write it like swerve=KrakenX60,6.75 (the drive motor, and motor turns for one turn of the "
+            "wheel)."
+        ) from None
+    if name and not find_model(name[0]):
+        raise ConvertError(
+            f"--drive {spec}: cad2yaps doesn't know the motor {name[0].strip()!r}. Use one of these, or only the gear "
+            f"reduction: {', '.join(MODELS)}."
+        )
+    return drive_line(kind, turns, find_model(name[0]) if name else None)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="cad2yaps", description="Turn a cad2ascope robot folder into a MuJoCo robot.")
     p.add_argument("folder", type=Path, help="the Robot_... folder cad2ascope made")
@@ -85,11 +108,18 @@ def main(argv: list[str] | None = None) -> int:
         metavar="SIGNAL=KG_M2",
         help="the inertia of one motor's rotor, for a signal with --motor (repeatable)",
     )
+    p.add_argument(
+        "--drive",
+        metavar="swerve=[MOTOR,]REDUCTION",
+        help="print the line that gives YAPS your swerve's drive motors, like swerve=KrakenX60,6.75: the motor of one "
+        "module, and motor turns for one turn of the wheel",
+    )
     p.add_argument("--visual", action="store_true", help="add the colored CAD shapes, to look at in MuJoCo's viewer")
     p.add_argument("--portable", action="store_true", help="make a folder you can move or zip")
     a = p.parse_args(argv)
     try:
         motors = _motors(a.motor, a.rotor_inertia)
+        drive = _drive(a.drive) if a.drive else ""
         result = convert(a.folder, a.out, a.robot_mass, a.velocity, a.visual, a.portable, motors)
     except ConvertError as e:
         print(f"Error: {e}", file=sys.stderr)
@@ -106,6 +136,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         for line in lines:
             print(f"  {line}")
+    if drive:
+        change = " and change MOTOR to yours, such as DCMotor.getKrakenX60(1)" if "(MOTOR)" in drive else ""
+        print(f"Drivetrain: in YAPS, add this to your RobotSimConfig{change}")
+        print(f"  {drive}")
+        print("  YAPS doesn't simulate the turning motors. It turns the wheels to their angles at once.")
     if result.wheels:
         wide = sum(abs(y) for _, y in result.wheels) / len(result.wheels) * 2
         long = max(x for x, _ in result.wheels) - min(x for x, _ in result.wheels)

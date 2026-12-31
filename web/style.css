@@ -27,6 +27,10 @@
 #motors select { max-width: 13em; }
 #motors input { width: 5.5em; }
 #motors td:last-child { white-space: nowrap; }
-#yaps-motors { white-space: pre-wrap; overflow-wrap: anywhere; }
+#motors-box h3 { margin-top: 24px; }
+.drive { display: flex; flex-wrap: wrap; gap: 16px 32px; margin-block: 12px; }
+.drive label { display: grid; gap: 4px; }
+#drive-reduction { width: 8em; }
+#yaps-motors, #yaps-drivetrain { white-space: pre-wrap; overflow-wrap: anywhere; }
 #yaps-line { container-type: inline-size; }
 #yaps-height { font-size: min(1em, (100cqi - 40px) / 19.5); }  /* on one line, so the number doesn't break */
