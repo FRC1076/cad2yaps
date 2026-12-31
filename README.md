@@ -119,7 +119,7 @@ Every piece of CAD in it then gets its own shape. A piece with an opening of its
 - **For the chassis,** use `--openings chassis`. Something can then swing in over the frame.
 - **Left out:** pieces shorter than 4 cm, like screws. There are at most 200 shapes for one mechanism or for the chassis, and the biggest pieces come first. cad2yaps says what it left out.
 - **Not exact:** the shapes follow a round opening only roughly, and a small opening in a big piece can stay filled. So can a pocket with a bottom, like a bucket. To see them, convert with `--visual` and press **3** and **2** [in the viewer](#on-your-computer).
-- **On the web page,** this isn't there yet.
+- **On the web page,** open "Does something hook or grab?" in step 2 and tick the parts.
 
 ### Run your own mechanism code
 

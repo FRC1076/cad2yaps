@@ -107,6 +107,27 @@ def test_motors_get_a_robot_file_of_their_own(tmp_path):
     assert "withMechanisms(...):\n" in (text := readme.read_text(encoding="utf-8")) and "MOTOR" not in text
 
 
+def test_the_chosen_parts_keep_their_openings(tmp_path):
+    first, second = json.loads(web.inspect(str(EXPORT)))["stages"][0]["joints"]
+    links = {first: {"with": "", "ratio": 0.5}, second: {"with": first, "ratio": 0.5}, "j_wrist": {"with": ""}}
+
+    def opened(name="robot.xml", **options):
+        job = build(**OPTIONS, links=links, **options)
+        assert "error" not in job, job
+        robot = unzip(web.download()[1], tmp_path / str(len(list(tmp_path.iterdir()))))
+        model = mujoco.MjModel.from_xml_path(str(robot / name))
+        names = [model.geom(i).name for i in range(model.ngeom)]
+        return {n.split("_open_")[0] for n in names if "_open_" in n}, job["notes"]
+
+    assert opened()[0] == opened(openings=[], open_frame=False)[0] == set()
+    assert opened(openings=["j_wrist"])[0] == {"component_2"}
+    parts, notes = opened(openings=[first])  # everything that moves with it
+    assert parts == {"component_0", "component_1"} and any("keeps its openings" in n for n in notes)
+    assert opened(open_frame=True)[0] == {"base_above_wheels"}
+    motors = {"j_wrist": {"count": 1, "reduction": 3, "model": None}}
+    assert opened("robot-motors.xml", openings=["j_wrist"], motors=motors)[0] == {"component_2"}
+
+
 def with_parts(path: Path, parts: list[tuple[str, str]]) -> str:
     """The test robot with more parts on it: (link that carries it, name). A name with "!" is one of Onshape's empty links."""
     shape = '<visual><geometry><mesh filename="meshes/wrist.glb"/></geometry></visual>'
@@ -432,7 +453,11 @@ def numbers(folder: Path, name: str) -> list[tuple]:
 
 @pytest.mark.skipif("CAD2YAPS_SITE" not in os.environ, reason="needs a site from scripts/build-web.py")
 def test_the_browser_makes_the_same_robot(tmp_path):
-    options = OPTIONS | {"motors": {"j_wrist": {"count": 1, "reduction": 50}}}
+    options = OPTIONS | {
+        "motors": {"j_wrist": {"count": 1, "reduction": 50}},
+        "openings": ["j_wrist"],
+        "open_frame": True,
+    }
     options["drive"] = {"kind": "swerve", "reduction": 6.75, "model": "Neo"}
     native = build(**options)
     ours = unzip(web.download()[1], tmp_path / "native")

@@ -55,6 +55,12 @@
           <p id="parts-hint">Every mate whose name starts with <code>j_</code> moves. Open a mechanism to compare it with the CAD, link mates that one motor drives, reverse one, or mark a wheel or roller that spins.</p>
           <p id="inspect-status" role="status">Your robot's mechanisms will be listed here.</p>
           <div class="mechanisms" id="mechanisms"></div>
+          <details id="openings-box" hidden>
+            <summary>Does something hook or grab?</summary>
+            <p>In the simulation, each mechanism is one solid block, with every opening filled. A hook can't go around a bar. Tick the parts that hook or grab something, and they keep their real openings.</p>
+            <div class="openings" id="openings"></div>
+            <p class="small">Tick only what you need. Each one makes the build and the simulation slower, and the frame takes the longest.</p>
+          </details>
         </div>
       </section>
 

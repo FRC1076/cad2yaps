@@ -200,10 +200,13 @@ def test_small_and_flat_pieces_are_left_out(tmp_path):
 def test_the_limit_is_explained(tmp_path, monkeypatch):
     folder = hook_robot(tmp_path, bars_of_the_hook() + [one_plate()])
     monkeypatch.setattr(openings, "MAX_SHAPES", 4)
+    openings._shapes.cache_clear()
     found = openings.shapes(folder / "model_2.glb")
     assert (len(found.soups), found.pieces, found.over, found.full) == (4, 4, 0, True)
     monkeypatch.setattr(openings, "MAX_SHAPES", 2)
+    openings._shapes.cache_clear()
     assert openings.shapes(folder / "model_2.glb").over == 2
+    openings._shapes.cache_clear()
 
 
 def test_the_shapes_never_leave_the_solid_one(tmp_path):
