@@ -13,8 +13,8 @@ wheels = [
 
 [[package]]
 name = "cad2ascope"
-version = "0.10.4"
-source = { git = "https://github.com/FRC1076/cad2ascope?rev=v0.10.4#733e08f57750c1d580b34ef3f97e67d0c8469192" }
+version = "0.10.5"
+source = { git = "https://github.com/FRC1076/cad2ascope?rev=v0.10.5#2abfe223038aa46254afc0d751903c448b373c56" }
 dependencies = [
     { name = "fast-simplification" },
     { name = "jinja2" },
@@ -60,7 +60,7 @@ provides-extras = ["drive"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "cad2ascope", git = "https://github.com/FRC1076/cad2ascope?rev=v0.10.4" },
+    { name = "cad2ascope", git = "https://github.com/FRC1076/cad2ascope?rev=v0.10.5" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.8" },
 ]
