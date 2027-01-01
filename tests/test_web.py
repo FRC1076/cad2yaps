@@ -54,6 +54,8 @@ def test_the_zip_opens_wherever_it_is_unzipped(tmp_path):
     robot = unzip(data, tmp_path / "somewhere else")
     model = mujoco.MjModel.from_xml_path(str(robot / "robot.xml"))
     assert model.body_mass.sum() == pytest.approx(50)
+    # The pinned cad2ascope and convert.py agree on what its files say about color.
+    assert model.geom("base_visual_0").rgba * 255 == pytest.approx([97, 73, 148, 255], abs=0.01)
     assert {p.name for p in robot.iterdir()} == {
         "README.txt", "advantagescope.yaml", "meshes", "report.md", "robot.xml", "signals.json",
     }  # fmt: skip
