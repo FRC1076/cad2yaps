@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
@@ -46,6 +47,7 @@ WHEEL_CLEARANCE = 0.004  # m, how far above the lowest wheel the others may sit,
 WHEEL_GAP = 0.06  # m, more than the two edges of one wheel are apart, less than two wheels
 MIN_WHEEL_LENGTH = 0.04  # m, how long a wheel is where WHEEL_HEIGHT cuts it; a corner or a bolt is shorter
 CHASSIS = "chassis"  # what ``openings`` calls the part without a signal
+GRAY, WHITE = (180, 180, 180, 255), (255, 255, 255, 255)  # a part with no material, and one with no color
 MIN_MASS = 0.001  # kg, the least a body may weigh, so that MuJoCo does not refuse a massless group
 
 
@@ -466,7 +468,7 @@ def _visual_meshes(asset: ET.Element, body: ET.Element, glb: Path, T0: np.ndarra
     by_color: dict[tuple[int, ...], list[trimesh.Trimesh]] = {}
     for part in trimesh.load(glb, force="scene").dump(concatenate=False):
         if isinstance(part, trimesh.Trimesh) and len(part.faces):
-            color = tuple(int(v) for v in part.visual.material.main_color)
+            color = _color(part)
             by_color.setdefault(color, []).append(trimesh.Trimesh(part.vertices, part.faces, process=False))
     for i, (color, parts) in enumerate(by_color.items()):
         mesh = trimesh.util.concatenate(parts)
@@ -478,6 +480,26 @@ def _visual_meshes(asset: ET.Element, body: ET.Element, glb: Path, T0: np.ndarra
         rgba = _text(v / 255 for v in color)
         look = {"name": name, "type": "mesh", "mesh": name, "rgba": rgba, "group": "2", "mass": "0"}
         ET.SubElement(body, "geom", look | {"contype": "0", "conaffinity": "0"})
+
+
+def _color(part: trimesh.Trimesh) -> tuple[int, ...]:
+    """The part's color as it is on screen (sRGB and alpha, 0 to 255), which is what MuJoCo's ``rgba`` wants.
+
+    cad2ascope puts that color in the material's name. The base color next to it is linear light since cad2ascope
+    0.10.4, and was the screen color before. A file from another program has no such name, and then the base color
+    is linear light, as glTF defines it.
+    """
+    material = getattr(part.visual, "material", None)
+    if named := re.fullmatch(r"color_([0-9a-f]{8})", getattr(material, "name", None) or ""):
+        return tuple(bytes.fromhex(named[1]))
+    if material is None:
+        return GRAY
+    base = getattr(material, "baseColorFactor", None)
+    if base is None:  # glTF's default
+        return WHITE
+    light = np.asarray(base, dtype=float)[:3] / 255  # trimesh keeps it in 8 bits
+    screen = np.where(light <= 0.0031308, light * 12.92, 1.055 * light ** (1 / 2.4) - 0.055)
+    return (*(round(float(v) * 255) for v in screen), int(base[3]))
 
 
 def _solid(glb: Path) -> trimesh.Trimesh | None:

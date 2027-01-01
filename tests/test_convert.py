@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 import trimesh
 from scipy.spatial.transform import Rotation
+from trimesh.visual.material import PBRMaterial
 
 from cad2yaps.cli import main
 from cad2yaps.convert import YAPS_HAS_TANK, ConvertError, Motor, convert
@@ -349,6 +350,70 @@ def test_visual_shapes_change_only_the_looks(tmp_path):
         want = trimesh.load(folder / entry["file"], force="mesh").bounds
         np.testing.assert_allclose([points.min(0), points.max(0)] - data.body("robot").xpos, want, atol=1e-5)
     np.testing.assert_allclose(model.geom("base_visual_0").rgba, np.array([97, 73, 148, 255]) / 255, atol=0.01)
+
+
+def colored(tmp_path, colors, named=True, linear=True) -> list[np.ndarray]:
+    """The colors MuJoCo shows for a chassis with one box in each of these sRGB colors, in the same order.
+
+    ``linear`` writes the base color as cad2ascope 0.10.4 does, in linear light. Before, it was the sRGB color.
+    """
+    folder = edited(tmp_path, lambda m: None)
+    scene = trimesh.Scene()
+    for i, color in enumerate(colors):
+        box = trimesh.creation.box((0.1, 0.1, 0.1), trimesh.transformations.translation_matrix((0.2 * i, 0, 0.1)))
+        name = f"color_{bytes(color).hex()}" if named else f"paint {i}"
+        box.visual = trimesh.visual.TextureVisuals(material=PBRMaterial(name=name, baseColorFactor=color))
+        scene.add_geometry(box)
+
+    def base_colors(tree):  # trimesh would round these to 8 bits
+        for material, color in zip(tree["materials"], colors, strict=True):
+            c = [v / 255 for v in color]
+            if linear:
+                c[:3] = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c[:3]]
+            material["pbrMetallicRoughness"]["baseColorFactor"] = c
+
+    (folder / "model.glb").write_bytes(scene.export(file_type="glb", tree_postprocessor=base_colors))
+    model, _ = load(convert(folder, tmp_path / "out", visual=True))
+    shapes = [model.geom(i) for i in range(model.ngeom) if model.geom(i).name.startswith("base_visual_")]
+    return [g.rgba * 255 for g in sorted(shapes, key=lambda g: g.pos[0])]  # the boxes stand in a row
+
+
+# A dark gray, its neighbor, black, the darkest step, team purple, white, and polycarbonate you can see through.
+CAD_COLORS = [
+    (0x37, 0x37, 0x37, 255), (0x38, 0x38, 0x38, 255), (0, 0, 0, 255), (1, 1, 1, 255),
+    (97, 73, 148, 255), (255, 255, 255, 255), (200, 220, 240, 77),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("linear", [False, True], ids=["up to 0.10.3", "0.10.4"])
+def test_robots_have_their_cad_colors(tmp_path, linear):
+    """With a folder from any cad2ascope. Each color keeps its own shape, even next to one that is nearly the same."""
+    np.testing.assert_allclose(colored(tmp_path, CAD_COLORS, linear=linear), CAD_COLORS, atol=0.01)
+
+
+def test_a_model_from_another_program_has_its_colors(tmp_path):
+    """glTF says that a base color is linear light. Dark ones are less exact, because trimesh keeps them in 8 bits."""
+    bright = [(97, 73, 148, 255), (255, 255, 255, 255), (200, 220, 240, 77)]
+    np.testing.assert_allclose(colored(tmp_path / "a", bright, named=False), bright, atol=2)
+    np.testing.assert_allclose(colored(tmp_path / "b", [CAD_COLORS[0]], named=False), [CAD_COLORS[0]], atol=6)
+
+
+def test_a_model_without_colors_is_gray(tmp_path):
+    folder = edited(tmp_path, lambda m: None)
+    trimesh.creation.box((0.1, 0.1, 0.1)).export(folder / "model.glb")
+    model, _ = load(convert(folder, tmp_path / "out", visual=True))
+    rgb = model.geom("base_visual_0").rgba[:3]
+    assert rgb[0] == rgb[1] == rgb[2] == pytest.approx(180 / 255, abs=0.01)
+
+
+def test_a_material_without_a_color_is_white(tmp_path):
+    """Which is what glTF says it means."""
+    folder = edited(tmp_path, lambda m: None)
+    box = trimesh.creation.box((0.1, 0.1, 0.1))
+    box.visual = trimesh.visual.TextureVisuals(material=PBRMaterial(name="plain", metallicFactor=0.0))
+    (folder / "model.glb").write_bytes(trimesh.Scene(box).export(file_type="glb"))
+    model, _ = load(convert(folder, tmp_path / "out", visual=True))
+    np.testing.assert_allclose(model.geom("base_visual_0").rgba, 1)
 
 
 def on_wheels(tmp_path, places, measured="not in the file") -> Path:
