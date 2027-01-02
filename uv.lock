@@ -14,7 +14,7 @@ wheels = [
 [[package]]
 name = "cad2ascope"
 version = "0.10.5"
-source = { git = "https://github.com/FRC1076/cad2ascope?rev=v0.10.5#2abfe223038aa46254afc0d751903c448b373c56" }
+source = { url = "https://github.com/FRC1076/cad2ascope/archive/refs/tags/v0.10.5.zip" }
 dependencies = [
     { name = "fast-simplification" },
     { name = "jinja2" },
@@ -25,6 +25,22 @@ dependencies = [
     { name = "scipy" },
     { name = "trimesh" },
 ]
+sdist = { hash = "sha256:e33fe4401d1a7ed45ef5cb012d57b3d76c9e47bc77bb9bb31414bb4b1c747654" }
+
+[package.metadata]
+requires-dist = [
+    { name = "fast-simplification", specifier = ">=0.1.9" },
+    { name = "jinja2", specifier = ">=3.1" },
+    { name = "jsonschema", specifier = ">=4.23" },
+    { name = "numpy", specifier = ">=2.1" },
+    { name = "pygame-ce", marker = "extra == 'drive'", specifier = ">=2.5" },
+    { name = "pyntcore", marker = "extra == 'drive'", specifier = "==2026.*" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "requests", specifier = ">=2.32" },
+    { name = "scipy", specifier = ">=1.14" },
+    { name = "trimesh", specifier = ">=4.5" },
+]
+provides-extras = ["drive"]
 
 [[package]]
 name = "cad2yaps"
@@ -60,7 +76,7 @@ provides-extras = ["drive"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "cad2ascope", git = "https://github.com/FRC1076/cad2ascope?rev=v0.10.5" },
+    { name = "cad2ascope", url = "https://github.com/FRC1076/cad2ascope/archive/refs/tags/v0.10.5.zip" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "ruff", specifier = ">=0.8" },
 ]

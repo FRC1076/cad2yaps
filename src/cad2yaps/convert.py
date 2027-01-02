@@ -270,6 +270,20 @@ def drive_line(kind: str, reduction: float, model: str | None = None, per_side: 
     return f".withDriveMotor({motor}).withGearing({reduction:.9g}){side}"
 
 
+def _not_a_robot_folder(folder: Path) -> str:
+    """Why ``folder`` has no manifest.json that can be read, and what to pass instead."""
+    if not folder.exists():
+        return f"{folder}: there is no such folder. Check the spelling, and which folder your terminal is in."
+    if folder.is_file() and folder.suffix.lower() == ".zip":
+        return (
+            f"{folder} is a zip file. cad2yaps needs the Robot_... folder that cad2ascope makes. "
+            "If this is the export from Onshape, run it through cad2ascope first."
+        )
+    if robots := sorted(p.parent.name for p in folder.glob("Robot_*/manifest.json")):
+        return f"{folder} holds robot folders. Pass one of them, not the folder around them: {', '.join(robots)}"
+    return f"{folder} has no readable manifest.json. Pass the Robot_... folder cad2ascope made."
+
+
 def convert(
     folder: Path,
     out: Path,
@@ -295,9 +309,7 @@ def convert(
     try:
         manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise ConvertError(
-            f"{folder} has no readable manifest.json. Pass the Robot_... folder cad2ascope made."
-        ) from None
+        raise ConvertError(_not_a_robot_folder(folder)) from None
     components = manifest["components"]
     _check_manifest(components, velocity)
     _check_motors(components, velocity, motors)

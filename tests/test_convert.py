@@ -724,3 +724,26 @@ def test_only_a_known_motor_gets_into_the_java():
 def test_motor_mistakes_are_explained(tmp_path, capsys, args, message):
     assert main([str(COUPLED), "-o", str(tmp_path / "out"), *args]) == 1
     assert message in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "make, says",
+    [
+        (lambda d: d / "nowhere", "there is no such folder"),
+        (lambda d: shutil.copy(COUPLED.parent / "coupled.zip", d / "export.zip"), "run it through cad2ascope first"),
+        (lambda d: shutil.copytree(COUPLED, d / "all" / "Robot_B").parent, "not the folder around them: Robot_B"),
+        (lambda d: d, "has no readable manifest.json"),
+    ],
+    ids=["missing", "zip", "parent", "other"],
+)
+def test_the_error_says_what_is_wrong_with_the_folder(tmp_path, capsys, make, says):
+    assert main([str(make(tmp_path)), "-o", str(tmp_path / "out")]) == 1
+    assert says in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_error_names_every_robot_folder(tmp_path):
+    for name in ("Robot_B", "Robot_A"):
+        shutil.copytree(COUPLED, tmp_path / name)
+    with pytest.raises(ConvertError, match="Robot_A, Robot_B$"):
+        convert(tmp_path, tmp_path / "out")
