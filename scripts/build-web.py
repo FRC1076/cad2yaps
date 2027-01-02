@@ -55,7 +55,8 @@ def run(*args: str | Path, cwd: Path = ROOT) -> str:
 def cad2ascope_site(work: Path, fs_wheel: Path | None, fs_dir: Path | None) -> Path:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     (pin,) = [d for d in project["dependency-groups"]["dev"] if d.startswith("cad2ascope")]
-    url, tag = re.fullmatch(r"cad2ascope @ git\+(https://.+)@(v[\d.]+)", pin).groups()
+    # The pin is the release's zip, which installs without git. The build clones the same tag, and does need git.
+    url, tag = re.fullmatch(r"cad2ascope @ (https://.+)/archive/refs/tags/(v[\d.]+)\.zip", pin).groups()
     source, site = work / "cad2ascope", work / "ascope-site"
     run("git", "clone", "--quiet", "--depth", "1", "--branch", tag, url, source)
     if fs_wheel is None and fs_dir:
