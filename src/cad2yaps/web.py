@@ -29,7 +29,9 @@ ZIP_TIME = (1980, 1, 1, 0, 0, 0)  # fixed, so the same robot always zips to the 
 SPINS = ("*wheel*", "*roller*", "*spindexer*")  # names that usually mean a part that spins freely
 SPIN_NOT = ("*pivot*", "*arm*", "*hood*", "*turret*", "*deploy*")
 
-DRIVE = 'uvx --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive'
+DRIVE = (
+    'uvx --python 3.12 --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive'
+)
 README = """\
 {name}: a MuJoCo robot made from an Onshape export by cad2yaps {version}.
 

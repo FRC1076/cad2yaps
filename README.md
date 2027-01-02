@@ -15,9 +15,13 @@ Status: **early.** YAPS 0.12.0 can load the robot, drive it and move its mechani
 
 You need [uv](https://docs.astral.sh/uv/) and a robot folder made by cad2ascope 0.5.0 or newer. Older versions leave out the mass.
 
+Open a terminal in the folder where you ran cad2ascope, and run this. Put your robot folder, such as `assets/advantagescope/Robot_My_Robot`, in place of `<cad2ascope robot folder>`:
+
 ```bash
-uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
+uvx --python 3.12 --from "cad2yaps @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 ```
+
+uv gets cad2yaps for you, so you don't need to download this code or install Git. Keep `--python 3.12`: without it, uv may pick a Python that is too new. The first run needs the internet. To run it later without internet, put `--offline` right after `uvx`.
 
 | Option | What it does |
 | --- | --- |
@@ -25,6 +29,7 @@ uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52
 | `--velocity SIGNAL` | This signal spins at a speed, like a roller or flywheel. Without it, every signal moves to a position. Repeat it for more than one. |
 | `--motor SIGNAL=COUNT,REDUCTION[,RADIUS]` | Gives this signal real motors, so that your robot code can run it in YAPS. [How to](#run-your-own-mechanism-code). Repeat it for more than one. |
 | `--rotor-inertia SIGNAL=KG_M2` | The inertia of one motor's rotor, for a signal with `--motor`. Without it, cad2yaps uses a guess and says so. |
+| `--drive swerve=[MOTOR,]REDUCTION` | Prints the line of Java that tells YAPS your swerve's drive motor and gearing, like `--drive swerve=KrakenX60Foc,6.75`. It doesn't change `robot.xml`. [More](#use-it-in-yaps). |
 | `--openings SIGNAL` | Keeps the real openings of this signal's parts, so that a hook can go around a bar. Use `chassis` for the part with the wheels. [More](#openings). Repeat it for more than one. |
 | `--portable` | Puts the meshes in a `meshes` folder and names them relative to `robot.xml`, so you can move or zip the result. The web page always does this. |
 | `--visual` | Adds the colored CAD shapes, for looking at the robot in MuJoCo's viewer. YAPS doesn't need them. |
@@ -42,7 +47,7 @@ The last line it prints is the robot's height, for [YAPS](#use-it-in-yaps). It i
 To look at the robot in MuJoCo's viewer, convert it with `--visual`, then run:
 
 ```bash
-uv run python -m mujoco.viewer --mjcf=out/robot.xml
+uv run --python 3.12 --with mujoco==4.1.0 python -m mujoco.viewer --mjcf=out/robot.xml
 ```
 
 The sliders under **Control** move the mechanisms. Press **3** to show or hide the collision shapes, and **2** for the CAD shapes.
@@ -52,16 +57,16 @@ The sliders under **Control** move the mechanisms. Press **3** to show or hide t
 `cad2yaps-drive` drives the robot around in MuJoCo's viewer with a gamepad or the keyboard, without YAPS or robot code:
 
 ```bash
-uv run --extra drive cad2yaps-drive out
+uvx --python 3.12 --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive out
 ```
 
 If you made the robot on the web page, you don't need this repo. With [uv](https://docs.astral.sh/uv/) installed, this drives the zip as you downloaded it. The page fills in the file's name for you:
 
 ```bash
-uvx --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive "~/Downloads/My_Robot-mujoco.zip"
+uvx --python 3.12 --from "cad2yaps[drive] @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps-drive "~/Downloads/My_Robot-mujoco.zip"
 ```
 
-The first run needs the internet. To drive without it later, such as at a competition, put `--offline` right after `uvx`.
+The first run of `cad2yaps-drive` needs the internet. To drive without it later, such as at a competition, put `--offline` right after `uvx`.
 
 Convert the robot with `--visual` to see its own colors; without it, the robot is gray. The light and the checkered floor are there either way.
 
@@ -110,7 +115,7 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 Normally, each mechanism is one solid shape, as if wrapped tightly in plastic, and a hook can't go around anything. Name the signal of the mechanism that hooks or grabs to keep its real openings:
 
 ```bash
-uv run cad2yaps <cad2ascope robot folder> -o out --openings climber
+uvx --python 3.12 --from "cad2yaps @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps <cad2ascope robot folder> -o out --openings climber
 ```
 
 Every piece of CAD in it then gets its own shape. A piece with an opening of its own, like a hook cut from one plate or a closed frame, is cut into a few simpler shapes. In YAPS 0.12.0, this repo's test robot with such a hook on its elevator lifted itself 0.42 m on a steel bar. Without the option it couldn't get the bar into the hook.
@@ -128,7 +133,7 @@ With `setMotorCommand`, the mechanism just goes where you say. With `--motor`, y
 The CAD doesn't say which motors you have, so tell cad2yaps for each signal: how many motors and which kind, the gear reduction (motor turns for one turn of the spool, arm or wheel), and the radius of the spool, sprocket or pulley. Measure where the rope, chain or belt wraps around, and take half of that diameter. For a sprocket or pulley, use the pitch diameter from its product page. The radius is in meters, or give a unit, like `0.9in` or `23mm`. Something that turns, like an arm or a flywheel, has no radius. These numbers are only examples:
 
 ```bash
-uv run cad2yaps <cad2ascope robot folder> -o out --robot-mass 52 --motor elevator=2xKrakenX60Foc,10,0.0229 --motor wrist=1xKrakenX60Foc,50
+uvx --python 3.12 --from "cad2yaps @ https://github.com/FRC1076/cad2yaps/archive/main.zip" cad2yaps <cad2ascope robot folder> -o out --robot-mass 52 --motor elevator=2xKrakenX60Foc,10,0.0229 --motor wrist=1xKrakenX60Foc,50
 ```
 
 It prints a line of Java for each one. The motors it knows are `KrakenX60`, `KrakenX60Foc`, `KrakenX44`, `KrakenX44Foc`, `Falcon500`, `Falcon500Foc`, `Minion`, `Neo`, `Neo2`, `Neo550`, `NeoVortex`, `CIM`, `MiniCIM`. The NEO V1.1 is `Neo`, because REV publishes the same numbers for it as for the V1. For any other motor, give only how many, like `wrist=1,50`, and change `MOTOR` in the line to yours. The ones with `Foc` are for code that turns on FOC. This example ran with this repo's test robot, converted without `--robot-mass`:
@@ -179,9 +184,21 @@ try (SimWorld world = new SimWorld(new SimWorldConfig(config))) {
 - **Bumpers.** They are there only if they are in your CAD. Without them, the robot fits through gaps that the real one may not.
 - **Wheels.** The chassis slides on its hull. YAPS or `cad2yaps-drive` does the driving. The bottom 2 cm of the chassis touches only the floor in `robot.xml`, so the CAD's wheels don't drag in a simulator that adds its own.
 
+## Work on the code
+
+To change cad2yaps, you need a copy of its code. You don't need Git to get one: on [its GitHub page](https://github.com/FRC1076/cad2yaps), choose **Code > Download ZIP**, unzip it, and open a terminal in the unzipped folder (the one with `pyproject.toml`). There, `uv run` uses your copy:
+
+```bash
+uv run cad2yaps <cad2ascope robot folder> -o out
+```
+
+```bash
+uv run --extra drive cad2yaps-drive out
+```
+
 ## The web page
 
-The page is `web/`. The look it shares with the other cad2 tools (`theme.css`, `mechanisms.js` and `fonts/`) isn't here: `scripts/build-web.py` copies it from the cad2ascope version pinned in `pyproject.toml`. To change it, change cad2ascope, then pin the release that has the change. `cover.svg` and `icon.svg` (the icon in browser tabs) are placeholder drawings for a student to replace. `web/count.js` counts how the page gets used, only on yaps.cad2tools.org, and [cad2tools.org/privacy](https://cad2tools.org/privacy) lists everything it counts. Add new things there first, and never put a name from someone's CAD in an `id` or `class`, because Cloudflare's visit counter reports those. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). To build and try it:
+The page is `web/`. The look it shares with the other cad2 tools (`theme.css`, `mechanisms.js` and `fonts/`) isn't here: `scripts/build-web.py` copies it from the cad2ascope version pinned in `pyproject.toml`. To change it, change cad2ascope, then pin the release that has the change. `cover.svg` and `icon.svg` (the icon in browser tabs) are placeholder drawings for a student to replace. `web/count.js` counts how the page gets used, only on yaps.cad2tools.org, and [cad2tools.org/privacy](https://cad2tools.org/privacy) lists everything it counts. Add new things there first, and never put a name from someone's CAD in an `id` or `class`, because Cloudflare's visit counter reports those. `src/cad2yaps/web.py` runs under [Pyodide](https://pyodide.org) (Python in the browser). Building the page does need Git, and a copy made with `git clone`. To build and try it:
 
 ```bash
 uv run --all-extras python scripts/build-web.py

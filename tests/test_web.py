@@ -519,3 +519,11 @@ def test_a_failed_download_gets_a_clear_message(tmp_path):
     assert answer["type"] == "error" and answer["fatal"] and answer["download"]
     assert answer["message"].startswith("Could not download everything this page needs. Check the network")
     assert "referencing" in done.stderr  # the details, for whoever looks into it
+
+
+def test_every_uvx_command_names_the_python():
+    """uv does not read requires-python from a zip's address, so without this it takes the newest Python."""
+    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
+    commands = re.findall(r"uvx [^`\n]*--from[^\n]*", readme) + [web.DRIVE]
+    assert len(commands) > 1
+    assert [c for c in commands if not c.startswith("uvx --python 3.12 --from ")] == []
